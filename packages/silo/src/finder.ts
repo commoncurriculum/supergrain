@@ -99,7 +99,7 @@ function resolvePipeline<P>(
   return config.processors ?? [config.processor ?? fallback];
 }
 
-function resolveProcessors<M extends DocumentTypes>(
+export function resolveProcessors<M extends DocumentTypes>(
   type: string,
   modelConfig: ModelConfig<M>,
 ): ReadonlyArray<ResponseProcessor<M>> {
