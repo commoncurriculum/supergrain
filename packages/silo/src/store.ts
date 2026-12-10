@@ -549,8 +549,13 @@ export function createDocumentStore<
     documents: new Map(),
     queries: new Map(),
   }) as InternalState;
-  const models: { [K in keyof M]?: ModelConfig<M> } = { ...config.models };
-  const documentTypes = createReactive(Object.keys(models));
+  // Lookups read through to `config.models`, so a models object that answers types it can't
+  // list, such as a Proxy, still works; `addModel` writes here and never into the caller's object.
+  const models: { [K in keyof M]?: ModelConfig<M> } = Object.create(config.models);
+  for (const [type, modelConfig] of Object.entries(config.models)) {
+    resolveProcessors(type, modelConfig as ModelConfig<M>);
+  }
+  const documentTypes = createReactive(Object.keys(config.models));
   const finder = new Finder<M, Q>({ ...config, models }, state);
   const loaded = createLoadedLists((type) => unwrap(state.documents).get(type));
 
