@@ -6,7 +6,7 @@ import { batch, createReactive, unwrap } from "@supergrain/kernel";
 
 import { attachSiloDevtools } from "./devtools";
 import { type AdapterError, ProcessorError, type SiloError } from "./errors";
-import { Finder } from "./finder";
+import { Finder, resolveProcessors } from "./finder";
 import { createLoadedLists } from "./loaded-lists";
 import {
   type AdapterErrorSink,
@@ -342,8 +342,12 @@ export interface DocumentStoreConfig<
   M extends DocumentTypes,
   Q extends QueryTypes = Record<string, never>,
 > extends ResilienceOptions {
-  /** Per-type adapter + optional response-processor pipeline for documents. */
-  models: { [K in keyof M]: ModelConfig<M> };
+  /**
+   * Per-type adapter + optional response-processor pipeline for documents. A
+   * type left out here can be configured later with
+   * {@link DocumentStore.addModel}, before its first fetch.
+   */
+  models: { [K in keyof M]?: ModelConfig<M> };
   /** Per-type adapter + optional processor wiring for queries. Optional. */
   queries?: { [K in keyof Q & string]: QueryConfig<M, Q, K> };
   /**
@@ -443,6 +447,13 @@ export interface DocumentStore<
     params: Q[K]["params"],
     result: Q[K]["result"],
   ): void;
+  /**
+   * Configure a document type after the store was created, so an app can
+   * register each type where it is first used instead of importing every
+   * type's adapter up front. Adding the same config again is a no-op; a
+   * different config for a type that already has one throws.
+   */
+  addModel<K extends keyof M & string>(type: K, modelConfig: ModelConfig<M>): void;
   clearMemory(): void;
   /**
    * Resolve the resilience options for one adapter call: merge the given
@@ -538,7 +549,9 @@ export function createDocumentStore<
     documents: new Map(),
     queries: new Map(),
   }) as InternalState;
-  const finder = new Finder<M, Q>(config, state);
+  const models: { [K in keyof M]?: ModelConfig<M> } = { ...config.models };
+  const documentTypes = createReactive(Object.keys(models));
+  const finder = new Finder<M, Q>({ ...config, models }, state);
   const loaded = createLoadedLists((type) => unwrap(state.documents).get(type));
 
   const store: DocumentStore<M, Q> = {
@@ -551,9 +564,9 @@ export function createDocumentStore<
         // whole batch window and stranding every handle in it. A cached
         // document (e.g. a sideload inserted under a type with no model
         // config) stays readable: the cache path never needs an adapter.
-        if (config.models[type] === undefined) {
+        if (models[type] === undefined) {
           throw new Error(
-            `@supergrain/silo: no model "${type}" is configured — add it to DocumentStoreConfig.models`,
+            `@supergrain/silo: no model "${type}" is configured — add it to DocumentStoreConfig.models or call store.addModel`,
           );
         }
         batch(() => applyEvent(handle, HandleEvent.fetch()));
@@ -628,7 +641,7 @@ export function createDocumentStore<
       const stored = batch(() => {
         const handle = getOrCreateHandle(ensureBucket(state.documents, type), prepared.id);
         const before = unwrap(handle).value;
-        applyEvent(handle, HandleEvent.insert(prepared, config.models[type]?.onRefetch));
+        applyEvent(handle, HandleEvent.insert(prepared, models[type]?.onRefetch));
         const after = unwrap(handle).value;
         loaded.changed(type, prepared.id, before, after);
         return after as M[K];
@@ -707,6 +720,17 @@ export function createDocumentStore<
       });
     },
 
+    addModel<K extends keyof M & string>(type: K, modelConfig: ModelConfig<M>): void {
+      const existing = models[type];
+      if (existing === modelConfig) return;
+      if (existing !== undefined) {
+        throw new Error(`@supergrain/silo: model "${type}" is already configured`);
+      }
+      resolveProcessors(type, modelConfig);
+      models[type] = modelConfig;
+      documentTypes.push(type);
+    },
+
     clearMemory(): void {
       batch(() => {
         for (const bucket of state.documents.values()) {
@@ -762,7 +786,7 @@ export function createDocumentStore<
   // `find`, so inspecting a store can't trigger fetches. See `./devtools`.
   attachSiloDevtools(store, {
     state,
-    documentTypes: Object.keys(config.models),
+    documentTypes,
     queryTypes: Object.keys(config.queries ?? {}),
     clearMemory: () => store.clearMemory(),
   });

@@ -2,6 +2,7 @@ import { batch, computedList, effect, unwrap } from "@supergrain/kernel";
 import { http, HttpResponse } from "msw";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from "vitest";
 
+import { getSiloDevtools } from "../src/devtools";
 import { ProcessorError, type SiloError } from "../src/errors";
 import { jsonApiProcessor } from "../src/processors/json-api";
 import {
@@ -24,6 +25,7 @@ import {
   type DashboardParams,
   type TypeToModel,
   type TypeToQuery,
+  userAdapter,
 } from "./example-app";
 import { effectFind } from "./setup/effect-find";
 import { setupFakeTimers } from "./setup/timers";
@@ -138,7 +140,7 @@ describe("Store.findAllInMemory", () => {
     const config = makeStoreConfig();
     const replacing = createDocumentStore<TypeToModel, TypeToQuery>({
       ...config,
-      models: { ...config.models, user: { ...config.models.user, onRefetch: "replace" } },
+      models: { ...config.models, user: { adapter: userAdapter, onRefetch: "replace" } },
     });
     replacing.insertDocument("user", makeUser("1"));
     replacing.insertDocument("user", makeUser("2"));
@@ -1018,6 +1020,68 @@ describe("Store.find — unconfigured type validation", () => {
     const handle = store.find("nope" as never, null);
     expect(handle.status).toBe("pending");
     expect(handle.isFetching).toBe(false);
+  });
+});
+
+describe("Store.addModel — configuring a type after creation", () => {
+  function storeWithoutUser() {
+    const { user: _user, ...models } = makeStoreConfig().models;
+    return createDocumentStore<TypeToModel, TypeToQuery>({ ...makeStoreConfig(), models });
+  }
+
+  it("fetches a type added after creation through its adapter", async () => {
+    const lazy = storeWithoutUser();
+    expect(() => lazy.find("user", "1")).toThrow(/no model "user" is configured/);
+
+    lazy.addModel("user", { adapter: userAdapter });
+    const handle = lazy.find("user", "1");
+    await flushCoalescer();
+
+    expect(handle.value).toEqual(makeUser("1"));
+    expect(requests().map((request) => request.url.pathname)).toEqual(["/users"]);
+  });
+
+  it("ignores the same config added again", () => {
+    const lazy = storeWithoutUser();
+    const config = { adapter: userAdapter };
+    lazy.addModel("user", config);
+
+    expect(() => lazy.addModel("user", config)).not.toThrow();
+  });
+
+  it("refuses a second, different config for a configured type", () => {
+    expect(() => store.addModel("user", { adapter: userAdapter })).toThrow(
+      /model "user" is already configured/,
+    );
+  });
+
+  it("validates the processor config when the type is added", () => {
+    const lazy = storeWithoutUser();
+
+    expect(() =>
+      lazy.addModel("user", {
+        adapter: userAdapter,
+        processor: jsonApiProcessor,
+        processors: [jsonApiProcessor],
+      }),
+    ).toThrow(/sets both `processor` and `processors`/);
+    expect(() => lazy.find("user", "1")).toThrow(/no model "user" is configured/);
+  });
+
+  it("lists the added type for devtools", () => {
+    const lazy = storeWithoutUser();
+    lazy.addModel("user", { adapter: userAdapter });
+
+    expect(getSiloDevtools(lazy)?.documentTypes).toEqual(["post", "card-stack", "user"]);
+  });
+
+  it("does not change the config object the store was created with", () => {
+    const config = makeStoreConfig();
+    const { user: _user, ...models } = config.models;
+    const lazy = createDocumentStore<TypeToModel, TypeToQuery>({ ...config, models });
+    lazy.addModel("user", { adapter: userAdapter });
+
+    expect(Object.keys(models)).toEqual(["post", "card-stack"]);
   });
 });
 

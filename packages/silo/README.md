@@ -235,6 +235,7 @@ Methods:
 - `findInMemory(type, id)` → `T | undefined`
 - `findAllInMemory(type)` → `readonly T[]` — every loaded document of a type, in first-load order; the same reactive array every call (see [Listing what's loaded](#listing-whats-loaded))
 - `insertDocument(type, doc)` → `void`
+- `addModel(type, modelConfig)` → `void` — configures a type the store was created without, so an app can register each type where it's first used and bundle only the adapters it imports. Adding the same config object again does nothing; a different config for a configured type throws.
 - `clearMemory()` → `void`
 - `findQuery(type, params)` → `QueryHandle<T>`
 - `findQueryInMemory(type, params)` → `T | undefined`
