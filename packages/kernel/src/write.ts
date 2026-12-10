@@ -1,4 +1,4 @@
-import { logMutation } from "./array-log";
+import { isLogged, logMutation } from "./array-log";
 import {
   $ELEMENTS,
   $HAS_FIELD_NODES,
@@ -96,6 +96,10 @@ const HOLE: unique symbol = Symbol("hole");
 /** Write `value` at `index` of array `target` (or delete it, for `HOLE`), then log and notify. */
 function writeIndex(target: Array<unknown>, index: number, value: unknown): void {
   const oldLength = target.length;
+  if (index < oldLength && !isLogged(target)) {
+    writeIndexInPlace(target, index, value);
+    return;
+  }
   // Past the end, the write also leaves holes from the old end on.
   const from = Math.min(index, oldLength);
   const replaced = target.slice(from, index + 1);
@@ -104,11 +108,41 @@ function writeIndex(target: Array<unknown>, index: number, value: unknown): void
   notifyArrayMutation(target, from, replaced, oldLength);
 }
 
+/** `writeIndex` inside the array when no log needs the old item: compares it in place, copying nothing. */
+function writeIndexInPlace(target: Array<unknown>, index: number, value: unknown): void {
+  const hadItem = index in target;
+  const old = target[index];
+  if (value === HOLE) delete target[index];
+  else target[index] = value;
+  const next = target[index];
+  const itemChanged = unwrap(old) !== unwrap(next);
+  const keysChanged = hadItem !== index in target;
+  if (!itemChanged && !keysChanged) return;
+  const nodes = getNodesIfExist(target);
+  const node = itemChanged ? nodes?.[index] : undefined;
+  if (node) {
+    profileSignalWrite();
+    node(next);
+  }
+  if (keysChanged) {
+    bumpVersion(target);
+    bumpOwnKeysSignal(target, nodes);
+  } else {
+    bumpElementsSignal(nodes);
+  }
+}
+
+const NOTHING_REPLACED: ReadonlyArray<unknown> = [];
+
 /** Set array `target`'s `length`, then log and notify. */
 function writeLength(target: Array<unknown>, length: unknown): void {
   const oldLength = target.length;
   const from = Math.min(Number(length), oldLength);
-  const replaced = target.slice(from, oldLength);
+  // Only a log or per-index signals compare the cut-off items.
+  const replaced =
+    isLogged(target) || getNodesIfExist(target)?.[$HAS_FIELD_NODES] !== undefined
+      ? target.slice(from, oldLength)
+      : NOTHING_REPLACED;
   (target as { length: unknown }).length = length;
   notifyArrayMutation(target, from, replaced, oldLength);
 }

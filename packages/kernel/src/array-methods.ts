@@ -64,6 +64,7 @@ const atArgument =
 // method returns them (`splice`), so nothing is copied.
 const RETURNED = -1;
 const ALL = Infinity;
+const NOTHING_REPLACED: ReadonlyArray<unknown> = [];
 
 // Turns the native return value into what the same call through the proxy
 // returns: elements come back reactive, and `this` is the proxy.
@@ -82,7 +83,12 @@ function mutator(firstChanged: FirstChanged, replaced: number, result: Result): 
   return (target, receiver, native, args) => {
     const oldLength = target.length;
     const from = firstChanged(args, oldLength);
-    const copied = replaced === RETURNED ? undefined : target.slice(from, from + replaced);
+    const copied =
+      replaced === RETURNED
+        ? undefined
+        : replaced === 0
+          ? NOTHING_REPLACED
+          : target.slice(from, from + replaced);
     startBatch();
     try {
       const value = native.apply(target, args);
