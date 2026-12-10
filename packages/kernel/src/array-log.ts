@@ -72,7 +72,8 @@ export function catchUp(target: ReadonlyArray<unknown>, log: ArrayLog, reader: L
   const end = logEnd(log);
   reader.position = end;
   if (log.entries.length === 0) return;
-  const seen = Math.min(oldestNeeded(target, log) ?? end, end) - log.base;
+  // `reader` is one of the log's live readers, now at `end`: the oldest is at most `end`.
+  const seen = oldestNeeded(target, log)! - log.base;
   if (seen > 0) {
     log.entries.splice(0, seen);
     log.base += seen;
