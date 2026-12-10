@@ -1083,6 +1083,18 @@ describe("Store.addModel — configuring a type after creation", () => {
 
     expect(Object.keys(models)).toEqual(["post", "card-stack"]);
   });
+
+  it("still reads a models object that answers types it doesn't list, such as a Proxy", async () => {
+    const config = makeStoreConfig();
+    const models = new Proxy({} as typeof config.models, {
+      get: (_target, type: string) => config.models[type as keyof typeof config.models],
+    });
+    const proxied = createDocumentStore<TypeToModel, TypeToQuery>({ ...config, models });
+    const handle = proxied.find("user", "1");
+    await flushCoalescer();
+
+    expect(handle.value).toEqual(makeUser("1"));
+  });
 });
 
 describe("Store.findQuery — null params before type validation", () => {

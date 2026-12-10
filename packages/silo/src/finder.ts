@@ -153,14 +153,9 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
     }
     this.permits =
       typeof maxConcurrency === "number" ? Effect.unsafeMakeSemaphore(maxConcurrency) : undefined;
-    // Validate processor config eagerly: a model or query that sets both
-    // `processor` and `processors` is ambiguous and should fail loudly at store
-    // creation, not silently on the first fetch of that type.
-    for (const [type, modelConfig] of Object.entries(config.models) as Array<
-      [string, ModelConfig<M>]
-    >) {
-      resolveProcessors(type, modelConfig);
-    }
+    // Validate processor config eagerly: a query that sets both `processor` and
+    // `processors` is ambiguous and should fail loudly at store creation, not
+    // silently on its first fetch. The store validates models the same way.
     if (config.queries) {
       for (const [type, queryConfig] of Object.entries(config.queries) as Array<
         [string, QueryConfig<M, Q, keyof Q & string>]
