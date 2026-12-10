@@ -1,5 +1,12 @@
 # @supergrain/mill
 
+## 7.6.2
+
+### Patch Changes
+
+- Updated dependencies [e69bca8]
+  - @supergrain/kernel@7.6.2
+
 ## 7.6.1
 
 ### Patch Changes

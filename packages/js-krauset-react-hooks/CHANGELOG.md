@@ -1,5 +1,12 @@
 # js-framework-benchmark-react-hooks-comparison
 
+## 1.0.20
+
+### Patch Changes
+
+- Updated dependencies [e69bca8]
+  - @supergrain/kernel@7.6.2
+
 ## 1.0.19
 
 ### Patch Changes
