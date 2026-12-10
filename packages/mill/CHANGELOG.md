@@ -1,5 +1,11 @@
 # @supergrain/mill
 
+## 7.6.1
+
+### Patch Changes
+
+- @supergrain/kernel@7.6.1
+
 ## 7.6.0
 
 ### Patch Changes
