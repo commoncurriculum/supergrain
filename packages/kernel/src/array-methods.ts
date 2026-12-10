@@ -31,7 +31,6 @@ import { getActiveSub, startBatch, endBatch } from "alien-signals";
 
 import { $OWN_KEYS, getNode, getNodes, trackArrayElements, unwrap } from "./core";
 import { wrap } from "./read";
-import { readSignal } from "./render-reads";
 import { notifyArrayMutation } from "./write";
 
 /** The method as the target holds it, e.g. `Array.prototype.push`. */
@@ -120,7 +119,7 @@ const sort: RawArrayMethod = (target, receiver, native, args) => {
 // read, so these two complete a pass's dependencies on the array itself.
 function trackWholeArray(target: ReadonlyArray<unknown>): void {
   if (getActiveSub()) {
-    readSignal(getNode(getNodes(target), "length", target.length));
+    getNode(getNodes(target), "length", target.length)();
     trackArrayElements(target);
   }
 }
@@ -208,6 +207,6 @@ export const ARRAY_METHODS: ReadonlyMap<PropertyKey, ProxiedMethod> = new Map(
  * (which the get trap adds when a method is read).
  */
 export function trackArrayItems(target: ReadonlyArray<unknown>): void {
-  readSignal(getNode(getNodes(target), $OWN_KEYS, 0));
+  getNode(getNodes(target), $OWN_KEYS, 0)();
   trackWholeArray(target);
 }

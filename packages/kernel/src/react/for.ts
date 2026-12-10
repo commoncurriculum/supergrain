@@ -302,12 +302,6 @@ function rowComponents(
   each: ReadonlyArray<unknown>,
   children: Children,
 ): Array<React.ReactNode> {
-  // A row's index changes whenever an item above it is added or removed.
-  // Pass it only when `children` declares an index parameter, so that
-  // `(item) => …` rows that merely moved skip re-rendering. (A defaulted
-  // index, `(item, i = 0) => …`, doesn't count as declared: write
-  // `(item, i) => …`.)
-  const passIndex = children.length !== 1;
   const slots = new Array<React.ReactNode>(raw.length); // eslint-disable-line unicorn/no-new-array -- sized once, holes kept where `raw` has them
   for (let i = 0; i < raw.length; i++) {
     if (!isHole(raw, i)) {
@@ -318,7 +312,7 @@ function rowComponents(
       slots[i] = React.createElement(ForItem, {
         key,
         item: each[i],
-        index: passIndex ? i : 0,
+        index: i,
         children,
       });
     }

@@ -452,7 +452,7 @@ describe("tracked()", () => {
       expect(filterCalls).toBe(0);
     });
 
-    it("are released when no render reads them any more", async () => {
+    it("are released by the first change after no render reads them any more", async () => {
       const store = createReactive({ useHeavy: true, heavy: 1 });
       let heavyRuns = 0;
       const heavy = computed(() => {
@@ -468,13 +468,20 @@ describe("tracked()", () => {
       });
       expect(container.textContent).toBe("none");
 
-      // Nothing reads `heavy` now, so changing its input neither recomputes
-      // it nor re-renders View.
+      // The effect still links `heavy` until it next runs: the first change
+      // may recompute it once, and the run lets it go.
       const runs = heavyRuns;
       await act(async () => {
         store.heavy = 2;
       });
-      expect(heavyRuns).toBe(runs);
+      expect(heavyRuns - runs).toBeLessThanOrEqual(1);
+      // Nothing reads it now: changing its input neither recomputes it nor
+      // re-renders View.
+      const released = heavyRuns;
+      await act(async () => {
+        store.heavy = 3;
+      });
+      expect(heavyRuns).toBe(released);
       expect(container.textContent).toBe("none");
     });
   });

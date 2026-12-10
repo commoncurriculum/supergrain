@@ -431,7 +431,7 @@ describe("For with parent: edge cases", () => {
 });
 
 describe("For without parent", () => {
-  it("doesn't call children again for rows that only moved", async () => {
+  it("calls children again only for rows whose index changed", async () => {
     const store = createReactive({ data: items(1, 2, 3, 4) });
     let calls = 0;
     const List = tracked(() => (
@@ -452,6 +452,15 @@ describe("For without parent", () => {
       store.data.push({ id: 5, label: "i5" });
     });
     expect(container.textContent).toBe("i2i3i4i5");
+    // i2, i3 and i4 moved up a slot, and i5 is new.
+    expect(calls).toBe(4);
+
+    calls = 0;
+    await act(async () => {
+      store.data[3] = { id: 6, label: "i6" };
+    });
+    expect(container.textContent).toBe("i2i3i4i6");
+    // The rows above kept their item and index.
     expect(calls).toBe(1);
   });
 
@@ -516,8 +525,9 @@ describe("For without parent: ids that can't be keys", () => {
       store.data.reverse();
     });
     expect(container.textContent).toBe("cba");
-    // Every row only moved, so none calls `children` again.
-    expect(calls).toBe(0);
+    // Each row kept its component: only the two whose index changed call
+    // `children` again; "b" stayed in the middle.
+    expect(calls).toBe(2);
   });
 });
 
