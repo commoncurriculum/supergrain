@@ -1,6 +1,7 @@
+import type { Link, ReactiveNode } from "alien-signals/system";
+
 import { effect } from "@supergrain/kernel";
 import { getActiveSub, setActiveSub } from "@supergrain/kernel/internal";
-import type { Link, ReactiveNode } from "alien-signals/system";
 
 /** An effect's node: alien-signals sets `depsTail` to undefined when a run starts. */
 type EffectNode = Omit<ReactiveNode, "depsTail"> & { depsTail: Link | undefined };

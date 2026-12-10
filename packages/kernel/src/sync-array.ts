@@ -71,15 +71,34 @@ export function spliceArray(
     if (removed > 0) target.splice(start, removed);
   } else if (added === 1) {
     target.splice(start, removed, unwrap(next[start]));
-  } else if (added <= 1024) {
+  } else {
     const items = next.slice(start, newEnd);
     for (let i = 0; i < items.length; i++) items[i] = unwrap(items[i]);
-    target.splice(start, removed, ...items);
-  } else {
-    // Spreading more would overflow the call stack: rebuild the tail.
-    const tail = (unwrap(target) as Array<unknown>).slice(oldEnd);
-    target.length = start;
-    for (let i = start; i < newEnd; i++) target.push(unwrap(next[i]));
-    for (let i = 0; i < tail.length; i++) target.push(tail[i]);
+    spliceItems(target, start, removed, items);
   }
+}
+
+/** The most items passed to one `splice` call as arguments. */
+const MAX_SPREAD = 1024;
+
+/**
+ * `array.splice(start, deleteCount, ...items)` without passing a large
+ * `items` as arguments, which would overflow the call stack: then the tail
+ * is rebuilt. On a store array, pass raw items: they are stored as given.
+ */
+export function spliceItems<R>(
+  array: Array<R>,
+  start: number,
+  deleteCount: number,
+  items: ReadonlyArray<R>,
+): void {
+  if (items.length <= MAX_SPREAD) {
+    array.splice(start, deleteCount, ...items);
+    return;
+  }
+  // Sliced raw, so a store array's tail isn't read through its proxy.
+  const tail = (unwrap(array) as Array<R>).slice(start + deleteCount);
+  array.length = start;
+  for (let i = 0; i < items.length; i++) array.push(items[i]!);
+  for (let i = 0; i < tail.length; i++) array.push(tail[i]!);
 }
