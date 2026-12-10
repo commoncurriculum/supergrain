@@ -11,6 +11,7 @@ interface Item {
 }
 
 const item = (id: number): Item => ({ id });
+const ids = (count: number): number[] => Array.from({ length: count }, (_, i) => i + 1);
 
 /** A full garbage collection, so weak references to unreachable objects clear. */
 async function collectGarbage(): Promise<void> {
@@ -61,7 +62,7 @@ describe("array log", () => {
   });
 
   it("records each mutator as the smallest splice", () => {
-    const store = createReactive({ items: [1, 2, 3, 4].map(item) });
+    const store = createReactive({ items: ids(20).map(item) });
     const { log, replayed } = follow(store.items);
 
     store.items.splice(1, 1);
@@ -81,14 +82,14 @@ describe("array log", () => {
   });
 
   it("records index writes, appends and truncations", () => {
-    const store = createReactive({ items: [1, 2, 3].map(item) });
+    const store = createReactive({ items: ids(6).map(item) });
     const { log, replayed } = follow(store.items);
 
     store.items[1] = item(9);
-    store.items[3] = item(10);
+    store.items[6] = item(10);
     store.items[0] = store.items[0]!; // the same item: nothing to record
-    store.items.length = 4; // the same length: nothing to record
-    store.items.length = 2;
+    store.items.length = 7; // the same length: nothing to record
+    store.items.length = 5;
     expect(log.entries).toHaveLength(3);
     expectSameItems(replayed(), store.items);
   });
@@ -132,12 +133,13 @@ describe("array log", () => {
     expect(replayed()).toBeUndefined();
   });
 
-  it("drops the entries every reader has seen", () => {
+  it("drops the entries every reader has seen when one catches up", () => {
     const store = createReactive({ items: [item(0)] });
+    const raw = unwrap(store.items);
     const reader = { position: -1 };
-    const log = followArray(unwrap(store.items), reader);
+    const log = followArray(raw, reader);
     for (let i = 1; i <= 5; i++) {
-      reader.position = logEnd(log);
+      catchUp(raw, log, reader);
       store.items.push(item(i));
       // Only the push the reader hasn't read yet is kept.
       expect(log.entries).toHaveLength(1);
@@ -168,13 +170,6 @@ describe("array log", () => {
     expect(log.entries).toEqual([]);
   });
 
-  it("records nothing while its readers will walk anyway", () => {
-    const store = createReactive({ items: [item(0)] });
-    const log = followArray(unwrap(store.items), { position: -1 });
-    store.items.push(item(1));
-    expect(log.entries).toEqual([]);
-  });
-
   it("is dropped once its last reader is gone", async () => {
     const store = createReactive({ items: [item(0)] });
     let reader: { position: number } | undefined = { position: 0 };
@@ -183,17 +178,22 @@ describe("array log", () => {
     expect(log.entries).toHaveLength(1);
     reader = undefined;
     await collectGarbage();
-    store.items.push(item(2));
-    // No new entry, and a new reader starts a fresh log.
-    expect(log.entries).toHaveLength(1);
+    // The log empties once it holds more entries than items, and lets go of
+    // collected readers then.
+    store.items.splice(0, 2);
+    expect(log.entries).toEqual([]);
     expect(followArray(unwrap(store.items), { position: 0 })).not.toBe(log);
   });
 
-  it("keeps only recent entries, so a reader far behind walks", () => {
-    const store = createReactive({ items: [item(0)] });
+  it("holds no more entries than the array holds items, so a reader that far behind walks", () => {
+    const store = createReactive({ items: ids(4).map(item) });
     const { log, replayed } = follow(store.items);
-    for (let i = 1; i <= 300; i++) store.items.push(item(i));
-    expect(log.base).toBeGreaterThan(0);
+    for (let i = 0; i < 4; i++) store.items.reverse();
+    expect(log.entries).toHaveLength(4);
+    expect(replayed()).toBeDefined();
+    store.items.reverse();
+    expect(log.entries).toEqual([]);
+    expect(log.base).toBe(5);
     expect(replayed()).toBeUndefined();
   });
 

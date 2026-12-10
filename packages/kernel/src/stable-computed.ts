@@ -1,4 +1,5 @@
-import { computed } from "./computed";
+import { computed } from "alien-signals";
+
 import { createReactive } from "./store";
 import { syncArray } from "./sync-array";
 

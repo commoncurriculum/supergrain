@@ -31,8 +31,7 @@ import { getActiveSub, startBatch, endBatch } from "alien-signals";
 
 import { $OWN_KEYS, getNode, getNodes, trackArrayElements, unwrap } from "./core";
 import { wrap } from "./read";
-import { readSignal } from "./render-reads";
-import { notifyArrayMutation } from "./write";
+import { NOTHING_REPLACED, notifyArrayMutation } from "./write";
 
 /** The method as the target holds it, e.g. `Array.prototype.push`. */
 export type NativeArrayMethod = (...args: Array<unknown>) => unknown;
@@ -82,7 +81,12 @@ function mutator(firstChanged: FirstChanged, replaced: number, result: Result): 
   return (target, receiver, native, args) => {
     const oldLength = target.length;
     const from = firstChanged(args, oldLength);
-    const copied = replaced === RETURNED ? undefined : target.slice(from, from + replaced);
+    const copied =
+      replaced === RETURNED
+        ? undefined
+        : replaced === 0
+          ? NOTHING_REPLACED
+          : target.slice(from, from + replaced);
     startBatch();
     try {
       const value = native.apply(target, args);
@@ -114,7 +118,7 @@ const sort: RawArrayMethod = (target, receiver, native, args) => {
 // read, so these two complete a pass's dependencies on the array itself.
 function trackWholeArray(target: ReadonlyArray<unknown>): void {
   if (getActiveSub()) {
-    readSignal(getNode(getNodes(target), "length", target.length));
+    getNode(getNodes(target), "length", target.length)();
     trackArrayElements(target);
   }
 }
@@ -202,6 +206,6 @@ export const ARRAY_METHODS: ReadonlyMap<PropertyKey, ProxiedMethod> = new Map(
  * (which the get trap adds when a method is read).
  */
 export function trackArrayItems(target: ReadonlyArray<unknown>): void {
-  readSignal(getNode(getNodes(target), $OWN_KEYS, 0));
+  getNode(getNodes(target), $OWN_KEYS, 0)();
   trackWholeArray(target);
 }

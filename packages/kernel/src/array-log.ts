@@ -4,11 +4,11 @@
  * the splices since its last read instead of walking every item.
  *
  * Nothing is recorded for an array until a reader follows it, so arrays no
- * query reads pay nothing. The log keeps only the entries some live reader
- * still needs, and at most `KEEP`. A reader that falls behind it, or meets a
- * change the log can't describe as a splice (a hole, a jump in `length`),
- * walks the array instead. Once every reader is gone (garbage collected),
- * the log is dropped and the array's writes stop paying for it.
+ * query reads pay nothing. The log holds no more entries than the array holds
+ * items. A reader that falls behind it, or meets a change the log can't
+ * describe as a splice (a hole, a jump in `length`), walks the array instead.
+ * Once every reader is gone (garbage collected), the log is dropped and the
+ * array's writes stop paying for it.
  *
  * Entries hold raw values, as the array's target does.
  */
@@ -37,10 +37,12 @@ export interface LogReader {
   position: number;
 }
 
-/** Entries kept per array. A reader further behind than this walks the array. */
-const KEEP = 256;
-
 const logs = new WeakMap<object, ArrayLog>();
+
+/** Whether a reader follows `target`'s log, so its writes must be recorded. */
+export function isLogged(target: ReadonlyArray<unknown>): boolean {
+  return logs.has(target);
+}
 
 /**
  * Start logging `target` for `reader`, if it wasn't already, and return its
@@ -62,18 +64,19 @@ export function logEnd(log: ArrayLog): number {
 }
 
 /**
- * Mark `reader` as having seen every change to `target`. When no live reader
- * needs any entry now, empty the log, so it doesn't hold removed items until
- * the next write.
+ * Mark `reader` as having seen every change to `target`, and drop the
+ * entries every live reader has seen, so the log doesn't hold removed items
+ * no one needs.
  */
-export function catchUp(target: object, log: ArrayLog, reader: LogReader): void {
+export function catchUp(target: ReadonlyArray<unknown>, log: ArrayLog, reader: LogReader): void {
   const end = logEnd(log);
   reader.position = end;
   if (log.entries.length === 0) return;
-  const oldest = oldestNeeded(target, log);
-  if (oldest === undefined || oldest >= end) {
-    log.entries.length = 0;
-    log.base = end;
+  // `reader` is one of the log's live readers, now at `end`: the oldest is at most `end`.
+  const seen = oldestNeeded(target, log)! - log.base;
+  if (seen > 0) {
+    log.entries.splice(0, seen);
+    log.base += seen;
   }
 }
 
@@ -96,18 +99,17 @@ function same(a: unknown, b: unknown): boolean {
   return unwrap(a) === unwrap(b);
 }
 
-/** Add `entry`, first dropping the entries every reader has seen (before `oldest`). */
-function record(log: ArrayLog, oldest: number, entry: Splice | null): void {
-  const seen = Math.min(oldest, logEnd(log)) - log.base;
-  if (seen > 0) {
-    log.entries.splice(0, seen);
-    log.base += seen;
-  }
+/**
+ * Add `entry`. Once the log holds more entries than `target` holds items,
+ * replaying it would cost more than a walk, so it empties and every reader
+ * behind walks instead. Readers are checked only then, not on every write.
+ */
+function record(target: ReadonlyArray<unknown>, log: ArrayLog, entry: Splice | null): void {
   log.entries.push(entry);
-  if (log.entries.length > KEEP) {
-    const drop = log.entries.length - KEEP / 2;
-    log.base += drop;
-    log.entries.splice(0, drop);
+  if (log.entries.length > target.length) {
+    log.base += log.entries.length;
+    log.entries.length = 0;
+    oldestNeeded(target, log);
   }
 }
 
@@ -129,8 +131,6 @@ export function logMutation(
 ): void {
   const log = logs.get(target);
   if (log === undefined) return;
-  const oldest = oldestNeeded(target, log);
-  if (oldest === undefined) return;
   // Past `before`, the items didn't change, only moved by the change in length.
   let start = 0;
   let removedEnd = before.length;
@@ -147,10 +147,10 @@ export function logMutation(
     addedEnd--;
   }
   if (start === removedEnd && start === addedEnd) return;
-  for (let i = start; i < removedEnd; i++) if (!(i in before)) return record(log, oldest, null);
+  for (let i = start; i < removedEnd; i++) if (!(i in before)) return record(target, log, null);
   for (let i = start; i < addedEnd; i++)
-    if (!(from + i in target)) return record(log, oldest, null);
-  record(log, oldest, {
+    if (!(from + i in target)) return record(target, log, null);
+  record(target, log, {
     index: from + start,
     removed: before.slice(start, removedEnd),
     added: target.slice(from + start, from + addedEnd),

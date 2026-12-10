@@ -8,6 +8,7 @@ import { catchUp, followArray, type ArrayLog, type LogReader, type Splice } from
 import { trackArrayItems } from "../array-methods";
 import { unwrap } from "../core";
 import { wrap } from "../read";
+import { spliceItems } from "../sync-array";
 import { forEachItem } from "./for-each-item";
 import {
   createRow,
@@ -69,13 +70,13 @@ export function createSourceRows<T extends object, O, K>(
     const raw = unwrap(items);
     if (raw === items || !Array.isArray(raw)) {
       followed = null;
-      return walk((fn) => forEachItem(items, fn));
+      return walk([], (fn) => forEachItem(items, fn));
     }
     trackArrayItems(raw);
     if (followed?.raw === raw) {
       const { log, reader } = followed;
-      const splices = splicesSince(log, reader.position);
-      const structure = splices && applySplices(splices);
+      const first = firstSplice(log, reader.position);
+      const structure = first === -1 ? undefined : applySplices(log.entries, first);
       if (structure) {
         catchUp(raw, log, reader);
         return structure;
@@ -91,13 +92,14 @@ export function createSourceRows<T extends object, O, K>(
     // Walk the raw array: no proxy reads, and the three signals above
     // already cover every change to it.
     let seen = 0;
-    const structure = walk((fn) => {
+    // The walk fills a new list and keeps no hold of it, so it can be the mirror.
+    mirror = [];
+    const structure = walk(mirror, (fn) => {
       raw.forEach((item: unknown) => {
         seen++;
         fn(wrap(item) as T);
       });
     });
-    mirror = [...structure.list];
     // The mirror can't follow an array with holes, or one that holds a row
     // twice (the list counts it once, at its first position): walk those
     // every time.
@@ -105,37 +107,24 @@ export function createSourceRows<T extends object, O, K>(
     return structure;
   }
 
-  /** The splices since `position`, or `undefined` if the log can't say. */
-  function splicesSince(log: ArrayLog, position: number): ReadonlyArray<Splice> | undefined {
-    if (position < log.base) return undefined;
-    const splices = log.entries.slice(position - log.base);
-    for (let s = 0; s < splices.length; s++) {
-      const splice = splices[s]!;
-      // A hole, or an item that isn't an object: the walk handles both.
-      if (splice === null) return undefined;
-      const { added } = splice;
-      for (let i = 0; i < added.length; i++) {
-        const item = added[i];
-        if (typeof item !== "object" || item === null) return undefined;
-      }
-    }
-    return splices as ReadonlyArray<Splice>;
-  }
-
   /**
-   * Apply `splices` to the mirror. Returns `undefined`, for the caller to
-   * walk instead, if the source now holds a row twice.
+   * Apply `splices` from `first` on (none of them null: see `firstSplice`)
+   * to the mirror. Returns `undefined`, for the caller to walk instead, if
+   * the source now holds a row twice.
    *
    * In two steps, so a give-up changes nothing the walk keeps: first replay
    * the splices on the counts and the mirror (the walk rebuilds both), then,
    * only once the splices are known to apply, take out the rows that left.
    */
-  function applySplices(splices: ReadonlyArray<Splice>): Structure<T, O, K> | undefined {
+  function applySplices(
+    splices: ReadonlyArray<Splice | null>,
+    first: number,
+  ): Structure<T, O, K> | undefined {
     const touched: Array<Row<T, O, K>> = [];
     const unplaced: Array<Row<T, O, K>> = [];
     let reordered = labelsInDoubt;
     labelsInDoubt = true;
-    for (let s = 0; s < splices.length; s++) {
+    for (let s = first; s < splices.length; s++) {
       const { index, removed: out, added } = splices[s]!;
       for (let i = 0; i < out.length; i++) {
         const row = rows.get(unwrap(out[i]) as object)!;
@@ -158,7 +147,7 @@ export function createSourceRows<T extends object, O, K>(
         touched.push(row);
         rowsIn[i] = row;
       }
-      replaceRange(mirror, index, out.length, rowsIn);
+      spliceItems(mirror, index, out.length, rowsIn);
       labelRange(mirror, index, rowsIn.length);
     }
     // Checked once all are applied: a swap made of two writes holds a row
@@ -180,10 +169,12 @@ export function createSourceRows<T extends object, O, K>(
     return { list: mirror, removed, blockGroups: place(mirror, placed, removed), reordered };
   }
 
-  /** Walk the items: every row in order, once each. Rows not found have left. */
-  function walk(each: (fn: (item: T) => void) => void): Structure<T, O, K> {
+  /** Walk the items into the empty `list`: every row in order, once each. Rows not found have left. */
+  function walk(
+    list: Array<Row<T, O, K>>,
+    each: (fn: (item: T) => void) => void,
+  ): Structure<T, O, K> {
     for (const row of rows.values()) row.count = 0;
-    const list: Array<Row<T, O, K>> = [];
     const unplaced: Array<Row<T, O, K>> = [];
     let reordered = labelsInDoubt;
     labelsInDoubt = true;
@@ -225,6 +216,24 @@ export function createSourceRows<T extends object, O, K>(
   return read;
 }
 
+/** Where in `log.entries` the splices since `position` start, or -1 if the log can't say. */
+function firstSplice(log: ArrayLog, position: number): number {
+  if (position < log.base) return -1;
+  const { entries } = log;
+  const first = position - log.base;
+  for (let s = first; s < entries.length; s++) {
+    const splice = entries[s];
+    // A hole, or an item that isn't an object: the walk handles both.
+    if (splice === null || splice === undefined) return -1;
+    const { added } = splice;
+    for (let i = 0; i < added.length; i++) {
+      const item = added[i];
+      if (typeof item !== "object" || item === null) return -1;
+    }
+  }
+  return first;
+}
+
 /**
  * Label the `count` rows just put in `list` at `start` so that labels still
  * increase along the list: between their neighbours' labels, or past the end.
@@ -248,24 +257,4 @@ function labelRange(list: ReadonlyArray<{ order: number }>, start: number, count
     return;
   }
   for (let i = 0; i < list.length; i++) list[i]!.order = i;
-}
-
-/**
- * `array.splice(start, deleteCount, ...items)`, without passing `items` as
- * arguments: a splice that adds a whole large array (a `reverse` or `sort`)
- * would overflow the call stack.
- */
-function replaceRange<R>(
-  array: Array<R>,
-  start: number,
-  deleteCount: number,
-  items: ReadonlyArray<R>,
-): void {
-  if (items.length <= 1024) {
-    array.splice(start, deleteCount, ...items);
-    return;
-  }
-  const tail = array.slice(start + deleteCount);
-  array.length = start;
-  for (const part of [items, tail]) for (const item of part) array.push(item);
 }
