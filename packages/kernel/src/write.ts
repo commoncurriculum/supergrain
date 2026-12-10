@@ -132,7 +132,8 @@ function writeIndexInPlace(target: Array<unknown>, index: number, value: unknown
   }
 }
 
-const NOTHING_REPLACED: ReadonlyArray<unknown> = [];
+/** `replaced` for a write that no reader compares old items for, or that replaced none. */
+export const NOTHING_REPLACED: ReadonlyArray<unknown> = [];
 
 /** Set array `target`'s `length`, then log and notify. */
 function writeLength(target: Array<unknown>, length: unknown): void {

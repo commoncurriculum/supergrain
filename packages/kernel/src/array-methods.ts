@@ -31,7 +31,7 @@ import { getActiveSub, startBatch, endBatch } from "alien-signals";
 
 import { $OWN_KEYS, getNode, getNodes, trackArrayElements, unwrap } from "./core";
 import { wrap } from "./read";
-import { notifyArrayMutation } from "./write";
+import { NOTHING_REPLACED, notifyArrayMutation } from "./write";
 
 /** The method as the target holds it, e.g. `Array.prototype.push`. */
 export type NativeArrayMethod = (...args: Array<unknown>) => unknown;
@@ -63,7 +63,6 @@ const atArgument =
 // method returns them (`splice`), so nothing is copied.
 const RETURNED = -1;
 const ALL = Infinity;
-const NOTHING_REPLACED: ReadonlyArray<unknown> = [];
 
 // Turns the native return value into what the same call through the proxy
 // returns: elements come back reactive, and `this` is the proxy.
