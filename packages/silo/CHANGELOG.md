@@ -1,5 +1,12 @@
 # @supergrain/silo
 
+## 7.6.1
+
+### Patch Changes
+
+- eae854d: `DocumentStoreConfig.models` is read on every lookup again, as before 7.6.0, so a models object that answers types it doesn't list, such as a Proxy, works. `store.addModel` still never writes into it.
+  - @supergrain/kernel@7.6.1
+
 ## 7.6.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @supergrain/activity
 
+## 1.0.6
+
+### Patch Changes
+
+- @supergrain/kernel@7.6.1
+
 ## 1.0.5
 
 ### Patch Changes
