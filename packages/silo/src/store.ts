@@ -566,7 +566,7 @@ export function createDocumentStore<
         // config) stays readable: the cache path never needs an adapter.
         if (models[type] === undefined) {
           throw new Error(
-            `@supergrain/silo: no model "${type}" is configured — add it to DocumentStoreConfig.models`,
+            `@supergrain/silo: no model "${type}" is configured — add it to DocumentStoreConfig.models or call store.addModel`,
           );
         }
         batch(() => applyEvent(handle, HandleEvent.fetch()));
