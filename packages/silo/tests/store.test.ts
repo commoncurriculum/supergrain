@@ -917,6 +917,71 @@ describe("Store.refetch", () => {
     expect(handle.isFetching).toBe(false);
   });
 
+  it("starts a waiting refetch in the same update that settles the fetch before it", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async () => {
+        call += 1;
+        if (call === 1) await gate;
+        return HttpResponse.json([makeUser("1")]);
+      }),
+    );
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    store.refetch("user", "1");
+    const seen: Array<boolean> = [];
+    const stop = effect(() => {
+      seen.push(handle.isFetching);
+    });
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+    stop();
+
+    expect(seen).toEqual([true, false]);
+    expect(requests()).toHaveLength(2);
+  });
+
+  it("starts every waiting refetch in a chunk even when a subscriber throws", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async ({ request }) => {
+        call += 1;
+        if (call === 1) await gate;
+        const ids = new URL(request.url).searchParams.getAll("id");
+        return HttpResponse.json(ids.map((id) => makeUser(id, { firstName: `Call${call}` })));
+      }),
+    );
+    const first = store.find("user", "1");
+    const second = store.find("user", "2");
+    await flushCoalescer();
+    store.refetch("user", "1");
+    store.refetch("user", "2");
+    let thrown = false;
+    const stop = effect(() => {
+      if (first.value?.attributes.firstName === "Call1" && first.isFetching && !thrown) {
+        thrown = true;
+        throw new Error("subscriber");
+      }
+    });
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+    stop();
+
+    expect(requests()).toHaveLength(2);
+    expect(first.value?.attributes.firstName).toBe("Call2");
+    expect(second.value?.attributes.firstName).toBe("Call2");
+    expect(second.isFetching).toBe(false);
+    expect(thrown).toBe(true);
+  });
+
   it("follows a fetch in flight with one fetch however many refetches wait on it", async () => {
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));

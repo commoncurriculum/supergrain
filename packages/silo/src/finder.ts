@@ -170,15 +170,16 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
     this.store = store;
   }
 
-  queueDocument<K extends keyof M & string>(type: K, id: string): void {
+  queueDocument(type: string, id: string): void {
     this.queue.push({ surface: "documents", type, id });
     this.scheduleDrain();
   }
 
   fetchDocument(type: string, id: string, handle: InternalHandle): void {
+    // Queue before the Fetch event: a subscriber throwing in its flush must not
+    // leave the handle fetching with nothing queued.
+    this.queueDocument(type, id);
     batch(() => applyEvent(handle, HandleEvent.fetch()));
-    this.queue.push({ surface: "documents", type, id });
-    this.scheduleDrain();
   }
 
   /**
@@ -325,7 +326,6 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           this.failChunk(ctx, error);
         }),
       ),
-      Effect.zipRight(Effect.sync(() => this.refetchSettled(ctx))),
     );
   }
 
@@ -423,7 +423,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           onFailure: (error, info) => this.onAttemptFailed(ctx, error, info),
         }),
         commit: (raw) =>
-          batch(() => {
+          this.settle(ctx, () => {
             const processorError = runProcessor(type, () => process(raw));
             this.settleCommitted(ctx, processorError);
           }),
@@ -574,10 +574,21 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
   private failChunk(ctx: ChunkContext, error: AdapterError): void {
     // `onError` already fired per attempt (and for a deadline breach) via
     // `onAttemptFailed`; here we only settle the handles into terminal failure.
-    batch(() => {
+    this.settle(ctx, () => {
       for (const { handle, generation } of ctx.waiters) {
         applyEvent(handle, HandleEvent.failed(error, generation));
       }
+    });
+  }
+
+  /**
+   * Every terminal settle of a chunk goes through here, so refetches waiting on
+   * its handles start in the same batch and subscribers never see them idle.
+   */
+  private settle(ctx: ChunkContext, apply: () => void): void {
+    batch(() => {
+      apply();
+      this.refetchSettled(ctx);
     });
   }
 
