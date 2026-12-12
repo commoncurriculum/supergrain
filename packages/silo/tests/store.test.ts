@@ -935,12 +935,9 @@ describe("Store.refetch", () => {
     await flushCoalescer();
     store.refetch("user", "1");
     store.refetch("user", "2");
-    let sawIdle = false;
     let thrown = false;
     const stop = effect(() => {
-      const fetching = first.isFetching;
-      if (!fetching) sawIdle = true;
-      else if (sawIdle && !thrown) {
+      if (first.value?.attributes.firstName === "Call1" && first.isFetching && !thrown) {
         thrown = true;
         throw new Error("subscriber");
       }
@@ -955,6 +952,7 @@ describe("Store.refetch", () => {
     expect(first.value?.attributes.firstName).toBe("Call2");
     expect(second.value?.attributes.firstName).toBe("Call2");
     expect(second.isFetching).toBe(false);
+    expect(thrown).toBe(true);
   });
 
   it("follows a fetch in flight with one fetch however many refetches wait on it", async () => {
