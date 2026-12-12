@@ -423,10 +423,9 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           onFailure: (error, info) => this.onAttemptFailed(ctx, error, info),
         }),
         commit: (raw) =>
-          batch(() => {
+          this.settle(ctx, () => {
             const processorError = runProcessor(type, () => process(raw));
             this.settleCommitted(ctx, processorError);
-            this.refetchSettled(ctx);
           }),
         bisect: bisectActive
           ? () => this.bisect(entries, (half) => rerun(half, deadlineAt))
@@ -575,10 +574,20 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
   private failChunk(ctx: ChunkContext, error: AdapterError): void {
     // `onError` already fired per attempt (and for a deadline breach) via
     // `onAttemptFailed`; here we only settle the handles into terminal failure.
-    batch(() => {
+    this.settle(ctx, () => {
       for (const { handle, generation } of ctx.waiters) {
         applyEvent(handle, HandleEvent.failed(error, generation));
       }
+    });
+  }
+
+  /**
+   * Every terminal settle of a chunk goes through here, so refetches waiting on
+   * its handles start in the same batch and subscribers never see them idle.
+   */
+  private settle(ctx: ChunkContext, apply: () => void): void {
+    batch(() => {
+      apply();
       this.refetchSettled(ctx);
     });
   }

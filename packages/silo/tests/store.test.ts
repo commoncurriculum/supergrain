@@ -918,6 +918,45 @@ describe("Store.refetch", () => {
     expect(requests()).toHaveLength(2);
   });
 
+  it("starts every waiting refetch in a chunk even when a subscriber throws", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async ({ request }) => {
+        call += 1;
+        if (call === 1) await gate;
+        const ids = new URL(request.url).searchParams.getAll("id");
+        return HttpResponse.json(ids.map((id) => makeUser(id, { firstName: `Call${call}` })));
+      }),
+    );
+    const first = store.find("user", "1");
+    const second = store.find("user", "2");
+    await flushCoalescer();
+    store.refetch("user", "1");
+    store.refetch("user", "2");
+    let sawIdle = false;
+    let thrown = false;
+    const stop = effect(() => {
+      const fetching = first.isFetching;
+      if (!fetching) sawIdle = true;
+      else if (sawIdle && !thrown) {
+        thrown = true;
+        throw new Error("subscriber");
+      }
+    });
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+    stop();
+
+    expect(requests()).toHaveLength(2);
+    expect(first.value?.attributes.firstName).toBe("Call2");
+    expect(second.value?.attributes.firstName).toBe("Call2");
+    expect(second.isFetching).toBe(false);
+  });
+
   it("follows a fetch in flight with one fetch however many refetches wait on it", async () => {
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
