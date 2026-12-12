@@ -275,9 +275,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
 
   switch (event._tag) {
     case "Fetch": {
-      // No value and no resolver means the first load's promise rejected: a
-      // retry gets a fresh pending one, so Suspense shows the retry loading.
-      if (raw.promise === undefined || (raw.value === undefined && raw.resolve === undefined)) {
+      if (raw.promise === undefined) {
         const r = withResolvers<T>();
         handle.promise = r.promise;
         raw.resolve = r.resolve;

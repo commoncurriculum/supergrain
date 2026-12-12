@@ -587,7 +587,8 @@ export function createDocumentStore<
       // sideload inserted under a type with no model config) stays readable.
       if (needsFetch(handle)) {
         assertModel(type);
-        finder.fetchDocument(type, id, handle);
+        batch(() => applyEvent(handle, HandleEvent.fetch()));
+        finder.queueDocument(type, id);
       }
       return handle as unknown as DocumentHandle<M[K]>;
     },

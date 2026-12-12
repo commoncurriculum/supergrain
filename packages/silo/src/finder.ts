@@ -175,12 +175,6 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
     this.scheduleDrain();
   }
 
-  fetchDocument(type: string, id: string, handle: InternalHandle): void {
-    batch(() => applyEvent(handle, HandleEvent.fetch()));
-    this.queue.push({ surface: "documents", type, id });
-    this.scheduleDrain();
-  }
-
   /**
    * Fetch a document again. A fetch still waiting in the queue already starts
    * after this call, so it serves. One in flight finishes first and the new
@@ -195,13 +189,19 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
       this.refetchOnSettle.add(handle);
       return;
     }
-    this.fetchDocument(type, id, handle);
+    this.fetchAgain(type, id, handle);
   }
 
   private refetchSettled(ctx: ChunkContext): void {
     for (const { key, handle } of ctx.waiters) {
-      if (this.refetchOnSettle.delete(handle)) this.fetchDocument(ctx.type, key, handle);
+      if (this.refetchOnSettle.delete(handle)) this.fetchAgain(ctx.type, key, handle);
     }
+  }
+
+  private fetchAgain(type: string, id: string, handle: InternalHandle): void {
+    batch(() => applyEvent(handle, HandleEvent.fetch()));
+    this.queue.push({ surface: "documents", type, id });
+    this.scheduleDrain();
   }
 
   queueQuery<K extends keyof Q & string>(type: K, paramsKey: string, params: Q[K]["params"]): void {

@@ -895,24 +895,34 @@ describe("Store.refetch", () => {
     expect(requests()).toHaveLength(1);
   });
 
-  it("gives a failed first load a fresh pending promise while it retries", async () => {
+  it("starts a refetch that waited on a failed fetch", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
     server.use(
-      http.get(`${API_BASE}/users`, () => HttpResponse.json({ message: "boom" }, { status: 500 })),
+      http.get(`${API_BASE}/users`, async () => {
+        call += 1;
+        if (call === 1) {
+          await gate;
+          return HttpResponse.json({ message: "boom" }, { status: 500 });
+        }
+        return HttpResponse.json([makeUser("1")]);
+      }),
     );
     const handle = store.find("user", "1");
     await flushCoalescer();
-    const rejected = handle.promise;
-    await expect(rejected).rejects.toBeInstanceOf(Error);
-    server.resetHandlers();
-
     store.refetch("user", "1");
 
-    expect(handle.promise).not.toBe(rejected);
+    release!();
     await flushCoalescer();
-    expect((await handle.promise)?.attributes.firstName).toBe("User1");
+    await flushCoalescer();
+
+    expect(requests()).toHaveLength(2);
+    expect(handle.status).toBe("success");
+    expect(handle.isFetching).toBe(false);
   });
 
-  it("loads a document that was never found, like find", async () => {
+  it("loads a document that was never fetched, like find", async () => {
     const handle = store.refetch("user", "1");
     expect(handle.isFetching).toBe(true);
 
