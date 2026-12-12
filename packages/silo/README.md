@@ -232,6 +232,7 @@ Methods:
 - `find(type, id)` → `DocumentHandle<T>`
 - `findDocumentsIndividually(type, ids)` → `DocumentHandle<T>[]` — one independent handle per id (each settles on its own)
 - `findDocumentsTogether(type, ids)` → `DocumentsTogetherHandle<T>` — an all-or-nothing batch handle (settles once every id has loaded, or as soon as one fails)
+- `refetch(type, id)` → `DocumentHandle<T>` — fetches the document again even if it's loaded, e.g. when a socket says it changed and you can't apply the change yourself. The handle keeps its `value` while `isFetching`; the response goes through the processor and `insertDocument` (so `hooks.prepareInsert` sees it) and is diffed in per `onRefetch`. Refetches in one batch window share one `adapter.find`. If a fetch of the document is already in flight, the refetch starts when it settles, so that older fetch's response never lands last. A response that leaves the document out keeps the stored value and sets no error. Unlike a remote query's `refetch()`, it returns the handle, not a promise; after a failed first load, `promise` stays rejected until a refetch succeeds.
 - `findInMemory(type, id)` → `T | undefined`
 - `findAllInMemory(type)` → `readonly T[]` — every loaded document of a type, in first-load order; the same reactive array every call (see [Listing what's loaded](#listing-whats-loaded))
 - `insertDocument(type, doc)` → `void`
@@ -870,8 +871,7 @@ These are deliberate — every one was considered and left out for this read lay
 
 - Writes, dispatch, optimistic updates — a separate write layer will build on this.
 - Stale-time / refetch-on-focus / background revalidation for documents. (Remote queries have them; see [Remote queries](#remote-queries).)
-- Imperative `handle.refetch()` on a document — observe fresh data by calling `insertDocument` from a socket handler or a mutation response. (Paginated queries in [`@supergrain/queries`](../queries/README.md) do expose `refetch()` / `fetchNextPage()`.)
-- Server-push invalidation for individual documents — push fresh data with `insertDocument` instead. ([`@supergrain/queries`](../queries/README.md) adds an opt-in `subscribe` hook for paginated queries.)
+- Server-push invalidation for individual documents — push fresh data with `insertDocument`, or call `store.refetch(type, id)` from the push handler. ([`@supergrain/queries`](../queries/README.md) adds an opt-in `subscribe` hook for paginated queries.)
 - Unmount-driven cancellation — an in-flight fetch completes and populates the cache even after its component unmounts. Adapters still receive an `AbortSignal` that fires on `timeout` / `deadline` / interrupt, so request cancellation itself is supported.
 - **Auto-suspending hooks.** `useDocument` returns a handle; it never throws to Suspense on its own. Suspense is a one-line opt-in (`use(handle.promise)`). The reverse — recovering a handle from an auto-suspending hook — isn't possible, so the primitive stays non-suspending and auto-suspend is a trivial wrapper anyone can write.
 
