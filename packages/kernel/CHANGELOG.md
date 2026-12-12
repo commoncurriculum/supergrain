@@ -1,5 +1,7 @@
 # @supergrain/kernel
 
+## 7.7.0
+
 ## 7.6.2
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # js-framework-benchmark-react-supergrain-main
 
+## 1.0.14
+
+### Patch Changes
+
+- @supergrain/kernel@7.7.0
+
 ## 1.0.13
 
 ### Patch Changes
