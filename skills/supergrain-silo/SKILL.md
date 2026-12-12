@@ -42,7 +42,7 @@ Suspense: `use(handle.promise!)`, guarded so it only suspends on first load — 
 
 ## Refreshing
 
-A handle has no `refetch`. It re-reads when the id or params it is keyed on change, so the usual lever is changing those. A document whose id never changes has no such lever: write the new one with `store.insertDocument(type, doc)`, taking the store from `useDocumentStore()`.
+A handle has no `refetch`. It re-reads when the id or params it is keyed on change, so the usual lever is changing those. A document whose id never changes has no such lever: write the new one with `store.insertDocument(type, doc)`, or, when you don't have it, fetch it again with `store.refetch(type, id)`, taking the store from `useDocumentStore()`.
 
 ## Paginated and live feeds
 

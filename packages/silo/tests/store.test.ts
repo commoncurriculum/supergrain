@@ -766,6 +766,112 @@ describe("Store.find — error recovery creates a new promise", () => {
   });
 });
 
+describe("Store.refetch", () => {
+  it("fetches loaded documents again in one batch, keeping each value until the new one lands", async () => {
+    const first = store.find("user", "1");
+    const second = store.find("user", "2");
+    await flushCoalescer();
+    const stored = first.value;
+    const promise = first.promise;
+    clearRequests();
+    server.use(
+      http.get(`${API_BASE}/users`, ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll("id");
+        return HttpResponse.json(ids.map((id) => makeUser(id, { firstName: `Fresh${id}` })));
+      }),
+    );
+
+    expect(store.refetch("user", "1")).toBe(first);
+    store.refetch("user", "2");
+
+    expect(first.isFetching).toBe(true);
+    expect(first.status).toBe("success");
+    expect(first.value?.attributes.firstName).toBe("User1");
+
+    await flushCoalescer();
+
+    expect(requests().map(({ url }) => url.searchParams.getAll("id"))).toEqual([["1", "2"]]);
+    expect(first.isFetching).toBe(false);
+    expect(first.value).toBe(stored);
+    expect(first.value?.attributes.firstName).toBe("Fresh1");
+    expect(second.value?.attributes.firstName).toBe("Fresh2");
+    expect(first.promise).toBe(promise);
+  });
+
+  it("sends the response through prepareInsert, which can keep the stored version", async () => {
+    const store = createDocumentStore<TypeToModel, TypeToQuery>({
+      ...makeStoreConfig(),
+      hooks: {
+        prepareInsert: (_type, doc) =>
+          "firstName" in doc.attributes && doc.attributes.firstName === "Older" ? null : doc,
+      },
+    });
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    server.use(
+      http.get(`${API_BASE}/users`, () =>
+        HttpResponse.json([makeUser("1", { firstName: "Older" })]),
+      ),
+    );
+
+    store.refetch("user", "1");
+    await flushCoalescer();
+
+    expect(handle.value?.attributes.firstName).toBe("User1");
+    expect(handle.isFetching).toBe(false);
+    expect(handle.error).toBeUndefined();
+  });
+
+  it("keeps the value and records the error when the refetch fails", async () => {
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    server.use(
+      http.get(`${API_BASE}/users`, () => HttpResponse.json({ message: "boom" }, { status: 500 })),
+    );
+
+    store.refetch("user", "1");
+    await flushCoalescer();
+
+    expect(handle.value?.attributes.firstName).toBe("User1");
+    expect(handle.error).toBeInstanceOf(Error);
+    expect(handle.isFetching).toBe(false);
+    expect(handle.status).toBe("success");
+    expect((await handle.promise)?.attributes.firstName).toBe("User1");
+  });
+
+  it("retries a document whose first load failed", async () => {
+    server.use(
+      http.get(`${API_BASE}/users`, () => HttpResponse.json({ message: "boom" }, { status: 500 })),
+    );
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    expect(handle.status).toBe("error");
+    server.resetHandlers();
+
+    store.refetch("user", "1");
+    await flushCoalescer();
+
+    expect(handle.status).toBe("success");
+    expect(handle.error).toBeUndefined();
+    expect(handle.value?.attributes.firstName).toBe("User1");
+  });
+
+  it("loads a document that was never found, like find", async () => {
+    const handle = store.refetch("user", "1");
+    expect(handle.isFetching).toBe(true);
+
+    await flushCoalescer();
+
+    expect(handle.value?.attributes.firstName).toBe("User1");
+  });
+
+  it("throws for a type with no model, before enqueueing anything", () => {
+    store.insertDocument("comment" as "user", makeUser("1"));
+
+    expect(() => store.refetch("comment" as "user", "1")).toThrow(/no model "comment"/);
+  });
+});
+
 // =============================================================================
 // Store.clearMemory — effects on already-returned handles.
 // =============================================================================
