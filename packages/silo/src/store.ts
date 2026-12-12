@@ -665,13 +665,12 @@ export function createDocumentStore<
         if (result === null) return; // explicit veto — write nothing
         prepared = result ?? doc; // undefined / no return = keep `doc` as-is
       }
-      const stored = batch(() => {
-        const handle = getOrCreateHandle(ensureBucket(state.documents, type), prepared.id);
-        const before = unwrap(handle).value;
-        applyEvent(handle, HandleEvent.insert(prepared, models[type]?.onRefetch));
-        const after = unwrap(handle).value;
-        loaded.changed(type, prepared.id, before, after);
-        return after as M[K];
+      const handle = batch(() => {
+        const inserted = getOrCreateHandle(ensureBucket(state.documents, type), prepared.id);
+        const before = unwrap(inserted).value;
+        applyEvent(inserted, HandleEvent.insert(prepared, models[type]?.onRefetch));
+        loaded.changed(type, prepared.id, before, unwrap(inserted).value);
+        return inserted;
       });
       // `afterInsert` tails the pipeline. The value is committed (findInMemory
       // returns it); within an enclosing batch — a fetch commit, or a caller's
