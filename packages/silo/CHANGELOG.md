@@ -1,5 +1,17 @@
 # @supergrain/silo
 
+## 7.7.0
+
+### Minor Changes
+
+- b26c1ac: Add `store.refetch(type, id)`: fetch a document again even when it's loaded. The handle keeps its `value` while the fetch runs, the response goes through the model's processor and `insertDocument` (so `hooks.prepareInsert` sees it), and refetches in one batch window share one `adapter.find`.
+
+### Patch Changes
+
+- d7a0c0c: `hooks.afterInsert` now gets the reactive document, the same one `findInMemory(type, id)` returns, so a write to it notifies subscribers like any other write. Before, it got the raw object, and writes to it changed the data without telling anyone. The hook also runs untracked now, so the reads inside it don't subscribe the effect that called `insertDocument`.
+- 9716aab: A `refetch` that waits on a fetch in flight now starts in the same update that settles that fetch, so `isFetching` no longer flips false and back to true, and a throwing subscriber can't drop the other waiting refetches.
+  - @supergrain/kernel@7.7.0
+
 ## 7.6.2
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @supergrain/devtools
 
+## 7.7.0
+
+### Patch Changes
+
+- Updated dependencies [d7a0c0c]
+- Updated dependencies [9716aab]
+- Updated dependencies [b26c1ac]
+  - @supergrain/silo@7.7.0
+  - @supergrain/kernel@7.7.0
+
 ## 7.6.2
 
 ### Patch Changes
