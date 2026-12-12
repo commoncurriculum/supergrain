@@ -128,6 +128,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
   // `store.runAdapter` shares the same cap with layered packages.
   readonly permits: Effect.Semaphore | undefined;
   private queue: Array<QueueEntry> = [];
+  private readonly refetchOnSettle = new Set<InternalHandle>();
   private windowFiber: Fiber.RuntimeFiber<void> | undefined = undefined;
   private state: InternalState;
   // Set via `attach` right after `createDocumentStore` builds the store — the
@@ -172,6 +173,35 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
   queueDocument<K extends keyof M & string>(type: K, id: string): void {
     this.queue.push({ surface: "documents", type, id });
     this.scheduleDrain();
+  }
+
+  fetchDocument(type: string, id: string, handle: InternalHandle): void {
+    batch(() => applyEvent(handle, HandleEvent.fetch()));
+    this.queue.push({ surface: "documents", type, id });
+    this.scheduleDrain();
+  }
+
+  /**
+   * Fetch a document again. A fetch still waiting in the queue already starts
+   * after this call, so it serves. One in flight finishes first and the new
+   * fetch starts when it settles, so its older response can't land last.
+   */
+  refetchDocument(type: string, id: string, handle: InternalHandle): void {
+    const queued = this.queue.some(
+      (entry) => entry.surface === "documents" && entry.type === type && entry.id === id,
+    );
+    if (queued) return;
+    if (unwrap(handle).isFetching) {
+      this.refetchOnSettle.add(handle);
+      return;
+    }
+    this.fetchDocument(type, id, handle);
+  }
+
+  private refetchSettled(ctx: ChunkContext): void {
+    for (const { key, handle } of ctx.waiters) {
+      if (this.refetchOnSettle.delete(handle)) this.fetchDocument(ctx.type, key, handle);
+    }
   }
 
   queueQuery<K extends keyof Q & string>(type: K, paramsKey: string, params: Q[K]["params"]): void {
@@ -395,6 +425,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           batch(() => {
             const processorError = runProcessor(type, () => process(raw));
             this.settleCommitted(ctx, processorError);
+            this.refetchSettled(ctx);
           }),
         bisect: bisectActive
           ? () => this.bisect(entries, (half) => rerun(half, deadlineAt))
@@ -547,6 +578,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
       for (const { handle, generation } of ctx.waiters) {
         applyEvent(handle, HandleEvent.failed(error, generation));
       }
+      this.refetchSettled(ctx);
     });
   }
 

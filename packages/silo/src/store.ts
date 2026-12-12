@@ -429,8 +429,9 @@ export interface DocumentStore<
    * current `value` stays while the fetch runs, and the response goes through
    * the model's processor and `insertDocument` like any fetch, so
    * `hooks.prepareInsert` sees it. Calls in one batch window share one
-   * `adapter.find`. A fetch already in flight is superseded: this one decides
-   * `isFetching` and `error`.
+   * `adapter.find`. A fetch already in flight finishes first, then this one
+   * starts, so the older response never lands last. A response that leaves the
+   * document out keeps the stored value without an error.
    */
   refetch<K extends keyof M & string>(type: K, id: string): DocumentHandle<M[K]>;
   findInMemory<K extends keyof M & string>(type: K, id: string): M[K] | undefined;
@@ -568,31 +569,33 @@ export function createDocumentStore<
   const finder = new Finder<M, Q>({ ...config, models }, state);
   const loaded = createLoadedLists((type) => unwrap(state.documents).get(type));
 
-  function fetchDocument(type: string, id: string, handle: InternalHandle): void {
-    // An unconfigured type would enqueue a request no drain can serve, killing
-    // the whole batch window and stranding every handle in it.
+  // An unconfigured type would enqueue a request no drain can serve, killing
+  // the whole batch window and stranding every handle in it.
+  function assertModel(type: string): void {
     if (models[type] === undefined) {
       throw new Error(
         `@supergrain/silo: no model "${type}" is configured — add it to DocumentStoreConfig.models or call store.addModel`,
       );
     }
-    batch(() => applyEvent(handle, HandleEvent.fetch()));
-    finder.queueDocument(type, id);
   }
 
   const store: DocumentStore<M, Q> = {
     find<K extends keyof M & string>(type: K, id: string | null | undefined): DocumentHandle<M[K]> {
       if (id === null || id === undefined) return IDLE_HANDLE as DocumentHandle<M[K]>;
       const handle = getOrCreateHandle(ensureBucket(state.documents, type), id);
-      // A cached document (e.g. a sideload inserted under a type with no model
-      // config) stays readable: the cache path never needs an adapter.
-      if (needsFetch(handle)) fetchDocument(type, id, handle);
+      // Validate only when a fetch must be enqueued: a cached document (e.g. a
+      // sideload inserted under a type with no model config) stays readable.
+      if (needsFetch(handle)) {
+        assertModel(type);
+        finder.fetchDocument(type, id, handle);
+      }
       return handle as unknown as DocumentHandle<M[K]>;
     },
 
     refetch<K extends keyof M & string>(type: K, id: string): DocumentHandle<M[K]> {
+      assertModel(type);
       const handle = getOrCreateHandle(ensureBucket(state.documents, type), id);
-      fetchDocument(type, id, handle);
+      finder.refetchDocument(type, id, handle);
       return handle as unknown as DocumentHandle<M[K]>;
     },
 

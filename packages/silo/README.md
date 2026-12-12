@@ -232,7 +232,7 @@ Methods:
 - `find(type, id)` → `DocumentHandle<T>`
 - `findDocumentsIndividually(type, ids)` → `DocumentHandle<T>[]` — one independent handle per id (each settles on its own)
 - `findDocumentsTogether(type, ids)` → `DocumentsTogetherHandle<T>` — an all-or-nothing batch handle (settles once every id has loaded, or as soon as one fails)
-- `refetch(type, id)` → `DocumentHandle<T>` — fetches the document again even if it's loaded, e.g. when a socket says it changed and you can't apply the change yourself. The handle keeps its `value` while `isFetching`; the response goes through the processor and `insertDocument` (so `hooks.prepareInsert` sees it) and is diffed in per `onRefetch`. Refetches in one batch window share one `adapter.find`.
+- `refetch(type, id)` → `DocumentHandle<T>` — fetches the document again even if it's loaded, e.g. when a socket says it changed and you can't apply the change yourself. The handle keeps its `value` while `isFetching`; the response goes through the processor and `insertDocument` (so `hooks.prepareInsert` sees it) and is diffed in per `onRefetch`. Refetches in one batch window share one `adapter.find`. If a fetch of the document is already in flight, the refetch starts when it settles, so the older response never lands last. A response that leaves the document out keeps the stored value and sets no error.
 - `findInMemory(type, id)` → `T | undefined`
 - `findAllInMemory(type)` → `readonly T[]` — every loaded document of a type, in first-load order; the same reactive array every call (see [Listing what's loaded](#listing-whats-loaded))
 - `insertDocument(type, doc)` → `void`

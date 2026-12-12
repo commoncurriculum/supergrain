@@ -856,6 +856,62 @@ describe("Store.refetch", () => {
     expect(handle.value?.attributes.firstName).toBe("User1");
   });
 
+  it("waits for a fetch in flight, then fetches again, so the older response never lands last", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async () => {
+        call += 1;
+        if (call === 1) {
+          await gate;
+          return HttpResponse.json([makeUser("1", { firstName: "Older" })]);
+        }
+        return HttpResponse.json([makeUser("1", { firstName: "Newer" })]);
+      }),
+    );
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+
+    store.refetch("user", "1");
+    await flushCoalescer();
+    expect(requests()).toHaveLength(1);
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+
+    expect(requests()).toHaveLength(2);
+    expect(handle.value?.attributes.firstName).toBe("Newer");
+    expect(handle.isFetching).toBe(false);
+  });
+
+  it("shares a fetch still waiting in the batch window", async () => {
+    store.find("user", "1");
+    store.refetch("user", "1");
+
+    await flushCoalescer();
+
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("gives a failed first load a fresh pending promise while it retries", async () => {
+    server.use(
+      http.get(`${API_BASE}/users`, () => HttpResponse.json({ message: "boom" }, { status: 500 })),
+    );
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    const rejected = handle.promise;
+    await expect(rejected).rejects.toBeInstanceOf(Error);
+    server.resetHandlers();
+
+    store.refetch("user", "1");
+
+    expect(handle.promise).not.toBe(rejected);
+    await flushCoalescer();
+    expect((await handle.promise)?.attributes.firstName).toBe("User1");
+  });
+
   it("loads a document that was never found, like find", async () => {
     const handle = store.refetch("user", "1");
     expect(handle.isFetching).toBe(true);
