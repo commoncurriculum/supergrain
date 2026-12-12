@@ -846,14 +846,18 @@ describe("Store.refetch", () => {
     const handle = store.find("user", "1");
     await flushCoalescer();
     expect(handle.status).toBe("error");
+    const rejected = handle.promise;
+    await expect(rejected).rejects.toBeInstanceOf(Error);
     server.resetHandlers();
 
     store.refetch("user", "1");
+    expect(handle.promise).toBe(rejected);
     await flushCoalescer();
 
     expect(handle.status).toBe("success");
     expect(handle.error).toBeUndefined();
     expect(handle.value?.attributes.firstName).toBe("User1");
+    expect((await handle.promise)?.attributes.firstName).toBe("User1");
   });
 
   it("waits for a fetch in flight, then fetches again, so the older response never lands last", async () => {
@@ -884,6 +888,29 @@ describe("Store.refetch", () => {
     expect(requests()).toHaveLength(2);
     expect(handle.value?.attributes.firstName).toBe("Newer");
     expect(handle.isFetching).toBe(false);
+  });
+
+  it("follows a fetch in flight with one fetch however many refetches wait on it", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async () => {
+        call += 1;
+        if (call === 1) await gate;
+        return HttpResponse.json([makeUser("1")]);
+      }),
+    );
+    store.find("user", "1");
+    await flushCoalescer();
+    store.refetch("user", "1");
+    store.refetch("user", "1");
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+
+    expect(requests()).toHaveLength(2);
   });
 
   it("shares a fetch still waiting in the batch window", async () => {

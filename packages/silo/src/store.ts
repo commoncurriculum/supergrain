@@ -429,9 +429,11 @@ export interface DocumentStore<
    * current `value` stays while the fetch runs, and the response goes through
    * the model's processor and `insertDocument` like any fetch, so
    * `hooks.prepareInsert` sees it. Calls in one batch window share one
-   * `adapter.find`. A fetch already in flight finishes first, then this one
-   * starts, so the older response never lands last. A response that leaves the
-   * document out keeps the stored value without an error.
+   * `adapter.find`. A fetch of this document already in flight finishes
+   * first, then this one starts, so its older response never lands last. A
+   * response that leaves the document out keeps the stored value without an
+   * error. After a failed first load, `promise` stays rejected until a refetch
+   * succeeds.
    */
   refetch<K extends keyof M & string>(type: K, id: string): DocumentHandle<M[K]>;
   findInMemory<K extends keyof M & string>(type: K, id: string): M[K] | undefined;
@@ -587,8 +589,7 @@ export function createDocumentStore<
       // sideload inserted under a type with no model config) stays readable.
       if (needsFetch(handle)) {
         assertModel(type);
-        batch(() => applyEvent(handle, HandleEvent.fetch()));
-        finder.queueDocument(type, id);
+        finder.fetchDocument(type, id, handle);
       }
       return handle as unknown as DocumentHandle<M[K]>;
     },
