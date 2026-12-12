@@ -890,6 +890,34 @@ describe("Store.refetch", () => {
     expect(handle.isFetching).toBe(false);
   });
 
+  it("starts a waiting refetch in the same update that settles the fetch before it", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let call = 0;
+    server.use(
+      http.get(`${API_BASE}/users`, async () => {
+        call += 1;
+        if (call === 1) await gate;
+        return HttpResponse.json([makeUser("1")]);
+      }),
+    );
+    const handle = store.find("user", "1");
+    await flushCoalescer();
+    store.refetch("user", "1");
+    const seen: Array<boolean> = [];
+    const stop = effect(() => {
+      seen.push(handle.isFetching);
+    });
+
+    release!();
+    await flushCoalescer();
+    await flushCoalescer();
+    stop();
+
+    expect(seen).toEqual([true, false]);
+    expect(requests()).toHaveLength(2);
+  });
+
   it("follows a fetch in flight with one fetch however many refetches wait on it", async () => {
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));

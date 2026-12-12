@@ -170,15 +170,16 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
     this.store = store;
   }
 
-  queueDocument<K extends keyof M & string>(type: K, id: string): void {
+  queueDocument(type: string, id: string): void {
     this.queue.push({ surface: "documents", type, id });
     this.scheduleDrain();
   }
 
   fetchDocument(type: string, id: string, handle: InternalHandle): void {
+    // Queue before the Fetch event: a subscriber throwing in its flush must not
+    // leave the handle fetching with nothing queued.
+    this.queueDocument(type, id);
     batch(() => applyEvent(handle, HandleEvent.fetch()));
-    this.queue.push({ surface: "documents", type, id });
-    this.scheduleDrain();
   }
 
   /**
@@ -325,7 +326,6 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           this.failChunk(ctx, error);
         }),
       ),
-      Effect.zipRight(Effect.sync(() => this.refetchSettled(ctx))),
     );
   }
 
@@ -426,6 +426,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
           batch(() => {
             const processorError = runProcessor(type, () => process(raw));
             this.settleCommitted(ctx, processorError);
+            this.refetchSettled(ctx);
           }),
         bisect: bisectActive
           ? () => this.bisect(entries, (half) => rerun(half, deadlineAt))
@@ -578,6 +579,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
       for (const { handle, generation } of ctx.waiters) {
         applyEvent(handle, HandleEvent.failed(error, generation));
       }
+      this.refetchSettled(ctx);
     });
   }
 
