@@ -93,7 +93,10 @@ let disposerPrototype: object | null = null;
 export function toDisposer(stop: () => void): Disposer {
   const key = (Symbol as { dispose?: symbol }).dispose;
   /* c8 ignore start -- every runtime the suite runs on (Node 22, Chromium) defines Symbol.dispose */
-  if (typeof key !== "symbol") return stop as Disposer;
+  if (typeof key !== "symbol") {
+    teardowns.set(stop, stop);
+    return stop as Disposer;
+  }
   /* c8 ignore stop */
   disposerPrototype ??= Object.create(Function.prototype, {
     [key]: {
