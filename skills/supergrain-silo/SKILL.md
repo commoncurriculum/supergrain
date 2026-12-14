@@ -50,6 +50,6 @@ A handle re-reads when the id or params it is keyed on change, so the usual leve
 
 Its `store` must be typed `DocumentStore<Models>` with **no** query types, so it is the alternative to `useQuery` above rather than a companion. Its adapter is a different shape too: `{ fetch(id, { offset, limit, signal }) }` resolving `{ data: { results }, meta?: { nextOffset } }`, with each result row carrying an `offset`.
 
-It exposes `.results` / `.nextOffset` / `.isFetching` / `.error`, and — alone among the handles here — `refetch()`, alongside `fetchNextPage()` and `destroy()`. It fetches nothing until you call `fetchNextPage()`.
+It is a silo handle (`.status` / `.value` / `.error` / `.isFetching`, with `.value.results` and `.value.nextOffset`) that also has — alone among the handles here — `refetch()`, alongside `fetchNextPage()` and `destroy()`. It fetches nothing until you call `fetchNextPage()`.
 
 Every behavioural claim above is pinned by `packages/silo/tests/skill-claims/*.test.tsx`.

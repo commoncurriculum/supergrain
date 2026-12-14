@@ -4,7 +4,7 @@ Reactive side-effect primitives for Supergrain — the layer between `@supergrai
 
 - **`resource`** — inline reactive function with cleanup logic.
 - **`defineResource`** — reusable resource factory; args thunks make reruns explicit at the call site.
-- **`reactivePromise`** — async envelope (`data`, `error`, `isPending`, …) with abort on rerun.
+- **`reactivePromise`** — async value shaped like a silo handle (`status`, `value`, `error`, `isFetching`, `promise`) with abort on rerun.
 - **`reactiveTask`** — imperative Effect command (`.run(...)`), shaped like a silo handle (`status`, `value`, typed `error`).
 - **`modifier`** — element-scoped setup/teardown; signals inside setup drive targeted re-attach without re-rendering.
 
@@ -43,11 +43,18 @@ const Profile = tracked(() => {
   return (
     <>
       <button onClick={() => state.userId++}>Next</button>
-      {user.data && <UserCard user={user.data} />}
+      {user.status === "success" && <UserCard user={user.value} />}
     </>
   );
 });
 ```
+
+The fields and lifecycle are a `@supergrain/silo` handle's:
+
+- `status`: `"pending"` until a run settles, `"success"` once one has resolved, `"error"` when none has and the latest rejected. A later rejection keeps `"success"` and the last `value`, and sets `error`.
+- `value` is the latest result; `error` (`unknown`) the latest settled run's rejection, cleared by a success.
+- `isFetching`: a run is in flight.
+- `promise` (for React 19 `use()`) resolves on the first success and is reused across reruns; it rejects if the first run rejects, and a later success hands out a new resolved one.
 
 Outside React, `reactivePromise(asyncFn)` returns the same envelope; pair with module-scope `createReactive`:
 
@@ -61,9 +68,9 @@ const user = reactivePromise(async (signal) => {
   return res.json() as Promise<User>;
 });
 
-user.data; // User | null
-user.isPending; // boolean
-user.isReady; // sticky — true once first resolve lands
+user.status; // "pending" | "success" | "error"
+user.value; // User once status is "success"
+user.isFetching; // boolean
 await user.promise; // works with React 19 `use()` for Suspense
 
 state.userId = 2; // old fetch aborts, new one starts
@@ -280,7 +287,7 @@ const user = reactivePromise(async (signal) =>
 );
 
 // Read from anywhere — non-React code, tests, event handlers:
-console.log(user.data);
+console.log(user.value);
 state.userId = 2; // reruns from anywhere
 ```
 

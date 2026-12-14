@@ -22,8 +22,8 @@ describe("useReactivePromise()", () => {
 
     const Component = tracked(() => {
       const rp = useReactivePromise(() => d.promise);
-      if (rp.isPending && !rp.isReady) return <span data-testid="v">loading</span>;
-      return <span data-testid="v">{rp.data}</span>;
+      if (rp.status !== "success") return <span data-testid="v">loading</span>;
+      return <span data-testid="v">{rp.value}</span>;
     });
 
     const { getByTestId } = render(<Component />);
@@ -45,7 +45,7 @@ describe("useReactivePromise()", () => {
         runs.push(store.n);
         return store.n * 10;
       });
-      return <span data-testid="v">{rp.isReady ? rp.data : "…"}</span>;
+      return <span data-testid="v">{rp.status === "success" ? rp.value : "…"}</span>;
     });
 
     const { getByTestId } = render(<Component />);
@@ -96,7 +96,7 @@ describe("useReactivePromise()", () => {
     const Consumer = tracked(() => {
       consumerRenders();
       const rp = useReactivePromise(async () => store.n);
-      return <span data-testid="consumer">{rp.isReady ? rp.data : "…"}</span>;
+      return <span data-testid="consumer">{rp.status === "success" ? rp.value : "…"}</span>;
     });
 
     const Sibling = tracked(() => {
@@ -122,7 +122,7 @@ describe("useReactivePromise()", () => {
     });
     await vi.waitFor(() => expect(getByTestId("consumer").textContent).toBe("99"));
 
-    // Consumer re-rendered due to rp.data change
+    // Consumer re-rendered due to rp.value change
     expect(consumerRenders.mock.calls.length).toBeGreaterThan(initialConsumerRenders);
     // Sibling did NOT re-render — it doesn't read the resource or store.n
     expect(siblingRenders.mock.calls.length).toBe(initialSiblingRenders);

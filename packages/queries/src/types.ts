@@ -1,9 +1,9 @@
 import type {
   AdapterError,
   AdapterOptionOverrides,
+  DocumentHandle,
   DocumentStore,
   DocumentTypes,
-  SiloError,
 } from "@supergrain/silo";
 import type { Effect } from "effect";
 
@@ -71,29 +71,13 @@ export interface QueryModel<K extends string, T> {
 // Reactive query handle
 // =============================================================================
 
-export interface Query<T> {
-  readonly results: Array<T>;
-  readonly nextOffset: number | null;
-  readonly isFetching: boolean;
-  /**
-   * The typed failure from the last settled fetch, or `undefined`. Same
-   * `SiloError` channel as a silo `DocumentHandle.error` — a rejected `Promise`
-   * adapter surfaces as an `AdapterError` (original rejection on `.cause`).
-   * Like a silo handle, a previous error stays visible while a refetch is in
-   * flight; it clears (or is replaced) when the fetch settles.
-   */
-  readonly error: SiloError | undefined;
-  /**
-   * Failed attempts in the current fetch cycle, reset to 0 on success. Mirrors
-   * a silo handle's `failureCount` so a retrying query is observable.
-   */
-  readonly failureCount: number;
-  /**
-   * The latest attempt's error while retrying — visible before the fetch gives
-   * up (when `error` settles). Mirrors a silo handle's `lastError`.
-   */
-  readonly lastError: SiloError | undefined;
-
+/**
+ * A silo `DocumentHandle` over the query's stored page state, plus paging. Its
+ * fields move exactly as a document handle's do: `value` is `undefined` until
+ * the first page lands, a failed refetch keeps it and sets `error`, and
+ * `failureCount` / `lastError` show a retrying fetch.
+ */
+export type Query<T> = DocumentHandle<Pick<QueryModel<string, T>, "results" | "nextOffset">> & {
   /** Fetch the next page using the currently stored `nextOffset` (or 0 if none). */
   fetchNextPage(): Promise<void>;
 
@@ -102,7 +86,7 @@ export interface Query<T> {
 
   /** Interrupt any in-flight fetch (aborting its adapter `signal`) and unsubscribe. */
   destroy(): void;
-}
+};
 
 // =============================================================================
 // Params

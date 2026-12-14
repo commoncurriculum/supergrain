@@ -77,9 +77,34 @@ export function createQuery<
 
   // Transient fetch state, driven through silo's handle statechart so the
   // Fetch / Retrying / Failed / Settled transitions are the store's own —
-  // not a reimplementation that can drift. The handle's `value` / `promise`
-  // are unused here: results live in the store under `(type, id)`.
-  const handle = createReactive(makeIdleHandle()) as InternalHandle;
+  // not a reimplementation that can drift. Each commit inserts the stored page
+  // state into the handle too, so `value`, `status`, `fetchedAt` and `promise`
+  // follow a document handle's rules.
+  const handle = createReactive(
+    Object.assign(makeIdleHandle(), {
+      async fetchNextPage(): Promise<void> {
+        // Wait out any in-flight fetch (typically a live-invalidation refetch)
+        // instead of superseding it — aborting would silently drop the fresher
+        // page 0 and merge this page onto stale results. Re-check after each
+        // wait: the run we waited on may itself have been superseded. The
+        // offset is read after the wait so it reflects what actually landed.
+        while (flight.inFlight !== undefined) await flight.inFlight;
+        if (destroyed) return;
+        const next = readSlot()?.nextOffset ?? 0;
+        return fetchPage(next);
+      },
+      refetch(): Promise<void> {
+        return fetchPage(0);
+      },
+      destroy(): void {
+        destroyed = true;
+        flight.controller?.abort();
+        flight.controller = undefined;
+        batch(() => applyEvent(handle, HandleEvent.aborted()));
+        unsub?.();
+      },
+    }),
+  ) as InternalHandle;
   const flight: Flight = { handle };
   let destroyed = false;
 
@@ -116,6 +141,7 @@ export function createQuery<
     const nextOffset = res.meta?.nextOffset ?? null;
     const doc: QueryModel<K, T> = { id, type, results, nextOffset };
     store.insertDocument(type, doc as unknown as M[K]);
+    applyEvent(handle, HandleEvent.insert(readSlot(), "replace"));
   }
 
   function fetchPage(offset: number): Promise<void> {
@@ -148,45 +174,5 @@ export function createQuery<
     void fetchPage(0);
   });
 
-  return {
-    get results(): Array<T> {
-      return readSlot()?.results ?? [];
-    },
-    get nextOffset(): number | null {
-      return readSlot()?.nextOffset ?? null;
-    },
-    get isFetching(): boolean {
-      return handle.isFetching;
-    },
-    get error(): SiloError | undefined {
-      return handle.error;
-    },
-    get failureCount(): number {
-      return handle.failureCount;
-    },
-    get lastError(): SiloError | undefined {
-      return handle.lastError;
-    },
-    async fetchNextPage(): Promise<void> {
-      // Wait out any in-flight fetch (typically a live-invalidation refetch)
-      // instead of superseding it — aborting would silently drop the fresher
-      // page 0 and merge this page onto stale results. Re-check after each
-      // wait: the run we waited on may itself have been superseded. The
-      // offset is read after the wait so it reflects what actually landed.
-      while (flight.inFlight !== undefined) await flight.inFlight;
-      if (destroyed) return;
-      const next = readSlot()?.nextOffset ?? 0;
-      return fetchPage(next);
-    },
-    refetch(): Promise<void> {
-      return fetchPage(0);
-    },
-    destroy(): void {
-      destroyed = true;
-      flight.controller?.abort();
-      flight.controller = undefined;
-      batch(() => applyEvent(handle, HandleEvent.aborted()));
-      unsub?.();
-    },
-  };
+  return handle as unknown as Query<T>;
 }

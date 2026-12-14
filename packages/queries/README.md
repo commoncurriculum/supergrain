@@ -78,10 +78,11 @@ const adapter: QueryAdapter<PlanbookRef> = {
 const query = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
 
 await query.refetch(); // fetch page 0
-query.results; // PlanbookRef[] — reactive, lives in the store
-query.nextOffset; // number | null
+query.status; // "pending" | "success" | "error", as on a silo handle
+query.value?.results; // PlanbookRef[] — reactive, lives in the store
+query.value?.nextOffset; // number | null
 
-if (query.nextOffset !== null) await query.fetchNextPage(); // merge the next page
+if (query.value?.nextOffset != null) await query.fetchNextPage(); // merge the next page
 
 query.destroy(); // interrupt any in-flight fetch and unsubscribe
 ```
@@ -123,11 +124,11 @@ const PlanbookList = tracked(({ userId }: { userId: string }) => {
   return (
     <>
       <ul>
-        {query.results.map((r) => (
+        {query.value?.results.map((r) => (
           <li key={r.id}>{r.id}</li>
         ))}
       </ul>
-      {query.nextOffset !== null && (
+      {query.value?.nextOffset != null && (
         <button disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
           {query.isFetching ? "Loading…" : "Load more"}
         </button>
@@ -207,14 +208,11 @@ A new `refetch()` (or `destroy()`) interrupts any in-flight fetch — its adapte
 
 ### `Query<T>`
 
-The reactive handle returned by `createQuery`:
+A silo `DocumentHandle` over the stored page state, plus paging. Every field moves exactly as on a document handle (`status`, `value`, `error`, `isFetching`, `fetchedAt`, `failureCount`, `lastError`, `promise`):
 
-- `results: Array<T>` — accumulated page items (reactive; read from the store).
-- `nextOffset: number | null` — cursor for the next page, `null` when exhausted.
-- `isFetching: boolean` — a fetch is in flight.
-- `error: SiloError | undefined` — the last settled fetch's typed failure. Like a silo handle, a previous error stays visible while a refetch is in flight; it clears (or is replaced) when the fetch settles.
-- `failureCount: number` — failed attempts in the current fetch cycle, reset to 0 on success.
-- `lastError: SiloError | undefined` — the latest attempt's error while retrying.
+- `value: { results: Array<T>; nextOffset: number | null } | undefined` — `undefined` until the first page lands; then the accumulated page items and the cursor for the next page (`null` when exhausted). A failed refetch keeps it.
+- `status` — `"pending"` until a page lands, `"success"` once one has, `"error"` when the first fetch failed.
+- `error: SiloError | undefined` — the last settled fetch's typed failure.
 - `fetchNextPage(): Promise<void>` — fetch + merge the next page using the stored `nextOffset` (or 0).
 - `refetch(): Promise<void>` — refetch from offset 0, replacing the results array.
 - `destroy(): void` — interrupt any in-flight fetch (aborting its adapter `signal`) and unsubscribe.

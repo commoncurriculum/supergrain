@@ -166,13 +166,13 @@ const Profile = tracked(() => {
   return (
     <>
       <button onClick={() => state.userId++}>Next</button>
-      {user.data && <UserCard user={user.data} />}
+      {user.status === "success" && <UserCard user={user.value} />}
     </>
   );
 });
 ```
 
-Click the button → `state.userId` increments → the resource's effect reruns → old `fetch` aborts via `signal` → new one starts. The component re-renders only when `user.data` changes.
+Click the button → `state.userId` increments → the resource's effect reruns → old `fetch` aborts via `signal` → new one starts. The component re-renders only when `user.status` or `user.value` changes.
 
 Four effect primitives, one DOM primitive, one mental model: **lifecycle-bound work that reacts to tracked change.**
 
@@ -193,7 +193,7 @@ The key win over hand-rolling with `useState` + `useEffect` + `useRef` + `AbortC
 | Question                                                 | Primitive                                | Example                                                        |
 | -------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | "A domain entity from my API — shared, batched, cached." | `silo` (`useDocument`, `useQuery`)       | `useDocument("user", id)`                                      |
-| "An async Promise with the standard envelope."           | `reactivePromise` / `useReactivePromise` | `data`, `error`, `isPending`, `promise` — inline               |
+| "An async Promise with the standard envelope."           | `reactivePromise` / `useReactivePromise` | `status`, `value`, `error`, `isFetching`, `promise` — inline   |
 | "A reusable primitive, args at call site."               | `defineResource` + `useResource`         | `fetchUser`, `subscribeChannel`, anything you call many places |
 | "A one-off side effect with a custom state shape."       | `resource` / `useResource`               | WebSocket, timer, observer where you need a unique shape       |
 | "User-triggered work (save, submit) — no auto-run."      | `reactiveTask` / `useReactiveTask`       | mutations, form submits                                        |

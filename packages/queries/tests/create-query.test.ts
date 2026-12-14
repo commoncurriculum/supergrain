@@ -69,8 +69,9 @@ describe("createQuery", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
 
-    expect(Array.isArray(q.results)).toBe(true);
-    expect(q.nextOffset).toBe(null);
+    expect(q.status).toBe("pending");
+    expect(q.value).toBeUndefined();
+    expect(q.promise).toBeUndefined();
     expect(q.isFetching).toBe(false);
     expect(q.error).toBeUndefined();
     expect(q.failureCount).toBe(0);
@@ -100,8 +101,8 @@ describe("refetch", () => {
     await q.refetch();
 
     expect(fetch).toHaveBeenCalledWith("u1", expect.objectContaining({ offset: 0, limit: 200 }));
-    expect(q.results).toEqual([ref("p1", 0), ref("p2", 1)]);
-    expect(q.nextOffset).toBe(2);
+    expect(q.value?.results).toEqual([ref("p1", 0), ref("p2", 1)]);
+    expect(q.value?.nextOffset).toBe(2);
   });
 
   it("writes the query slot to the store at (type, id)", async () => {
@@ -156,8 +157,8 @@ describe("refetch", () => {
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     await q.refetch();
 
-    expect(q.results).toEqual([ref("p1", 0), ref("p2", 1), ref("p3", 2)]);
-    expect(q.results.length).toBe(3);
+    expect(q.value?.results).toEqual([ref("p1", 0), ref("p2", 1), ref("p3", 2)]);
+    expect(q.value?.results.length).toBe(3);
   });
 });
 
@@ -219,8 +220,8 @@ describe("fetchNextPage", () => {
       "u1",
       expect.objectContaining({ offset: 2, limit: 200 }),
     );
-    expect(q.results).toEqual([ref("p1", 0), ref("p2", 1), ref("p3", 2), ref("p4", 3)]);
-    expect(q.nextOffset).toBe(null);
+    expect(q.value?.results).toEqual([ref("p1", 0), ref("p2", 1), ref("p3", 2), ref("p4", 3)]);
+    expect(q.value?.nextOffset).toBe(null);
   });
 
   it("positions results by server offset on later pages (sparse merge)", async () => {
@@ -245,10 +246,10 @@ describe("fetchNextPage", () => {
     await q.refetch();
     await q.fetchNextPage();
 
-    expect(q.results[0]).toEqual(ref("p1", 0));
-    expect(q.results[1]).toEqual(ref("p2", 1));
-    expect(q.results[2]).toEqual(ref("p3", 2));
-    expect(q.results[4]).toEqual(ref("p5", 4));
+    expect(q.value?.results[0]).toEqual(ref("p1", 0));
+    expect(q.value?.results[1]).toEqual(ref("p2", 1));
+    expect(q.value?.results[2]).toEqual(ref("p3", 2));
+    expect(q.value?.results[4]).toEqual(ref("p5", 4));
   });
 
   it("defaults to offset 0 when no nextOffset is stored yet", async () => {
@@ -295,11 +296,11 @@ describe("refetch replaces existing results", () => {
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     await q.refetch();
     await q.fetchNextPage();
-    expect(q.results.length).toBe(3);
+    expect(q.value?.results.length).toBe(3);
 
     await q.refetch();
-    expect(q.results).toEqual([ref("pX", 0)]);
-    expect(q.nextOffset).toBe(1);
+    expect(q.value?.results).toEqual([ref("pX", 0)]);
+    expect(q.value?.nextOffset).toBe(1);
   });
 });
 
@@ -322,10 +323,10 @@ describe("empty results", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     await q.refetch();
-    expect(q.results.length).toBe(1);
+    expect(q.value?.results.length).toBe(1);
 
     await q.refetch();
-    expect(q.results).toEqual([]);
+    expect(q.value?.results).toEqual([]);
   });
 });
 
@@ -367,7 +368,7 @@ describe("isFetching", () => {
 // =============================================================================
 // Reactive subscriptions on the query handle
 //
-// `q.results`, `q.isFetching`, and `q.error` back the typical UI bindings
+// `q.value?.results`, `q.isFetching`, and `q.error` back the typical UI bindings
 // (list display, spinner, error banner). A consumer subscribes to them via
 // `effect()` (or any equivalent), and re-rendering depends on those signals
 // firing when the underlying state changes. These tests pin that contract.
@@ -376,7 +377,7 @@ describe("isFetching", () => {
 describe("reactive bindings on the query handle", () => {
   setupFakeTimers();
 
-  it("an effect tracking q.results re-runs when refetch produces new data", async () => {
+  it("an effect tracking q.value?.results re-runs when refetch produces new data", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
     fetch.mockReturnValueOnce(
@@ -390,7 +391,7 @@ describe("reactive bindings on the query handle", () => {
 
     let observedIds: Array<string> = [];
     const resultsEffect = vi.fn(() => {
-      observedIds = q.results.map((r) => r.id);
+      observedIds = q.value?.results.map((r) => r.id) ?? [];
     });
     effect(resultsEffect);
 
@@ -523,7 +524,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
 
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(q.error).toBeUndefined();
-    expect(q.results).toEqual([ref("p1", 0)]);
+    expect(q.value?.results).toEqual([ref("p1", 0)]);
 
     q.destroy();
   });
@@ -582,7 +583,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     await q.refetch();
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(q.error).toBeUndefined();
-    expect(q.results).toEqual([ref("p1", 0)]);
+    expect(q.value?.results).toEqual([ref("p1", 0)]);
 
     q.destroy();
   });
@@ -825,7 +826,7 @@ describe("failure handling", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     await q.refetch();
-    expect(q.nextOffset).toBe(2);
+    expect(q.value?.nextOffset).toBe(2);
 
     fetch.mockImplementationOnce(() =>
       Effect.sync(() => {
@@ -838,7 +839,7 @@ describe("failure handling", () => {
     );
 
     await q.fetchNextPage();
-    expect(q.results[2]).toEqual(ref("p3", 2));
+    expect(q.value?.results[2]).toEqual(ref("p3", 2));
     q.destroy();
   });
 
@@ -876,8 +877,8 @@ describe("Promise-first adapter boundary", () => {
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     await q.refetch();
 
-    expect(q.results).toEqual([ref("p1", 0)]);
-    expect(q.nextOffset).toBe(1);
+    expect(q.value?.results).toEqual([ref("p1", 0)]);
+    expect(q.value?.nextOffset).toBe(1);
     q.destroy();
   });
 
@@ -947,7 +948,8 @@ describe("commit failures surface as ProcessorError", () => {
     expect(q.isFetching).toBe(false);
     expect(q.error?._tag).toBe("ProcessorError");
     expect(q.lastError?._tag).toBe("ProcessorError");
-    expect(q.results).toEqual([]);
+    expect(q.status).toBe("error");
+    expect(q.value).toBeUndefined();
   });
 });
 
@@ -1151,7 +1153,7 @@ describe("single-flight supersession corners", () => {
     pending[2]!.resolve({ data: { results: [ref("p2", 1)] }, meta: { nextOffset: null } });
     await nextPage;
 
-    expect(q.results).toEqual([ref("fresh", 0), ref("p2", 1)]);
+    expect(q.value?.results).toEqual([ref("fresh", 0), ref("p2", 1)]);
     expect(q.error).toBeUndefined();
   });
 
@@ -1177,7 +1179,7 @@ describe("single-flight supersession corners", () => {
     pending[1]!.resolve({ data: { results: [ref("v2", 0)] }, meta: { nextOffset: null } });
     await second;
     await first; // follows the replacement
-    expect(q.results).toEqual([ref("v2", 0)]);
+    expect(q.value?.results).toEqual([ref("v2", 0)]);
   });
 
   it("fetchNextPage waiting on an in-flight fetch bails out when destroy() lands first", async () => {
@@ -1198,5 +1200,39 @@ describe("single-flight supersession corners", () => {
     await nextPage;
 
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("silo handle lifecycle", () => {
+  it("a failed refetch keeps the loaded value and success, and sets the error", async () => {
+    const store = makeStore();
+    const boom = new AdapterError({ type: "planbooks_for_user", keys: ["u1"], cause: "down" });
+    const fetch = vi
+      .fn<QueryAdapter<PlanbookRef>["fetch"]>()
+      .mockReturnValueOnce(Effect.succeed({ data: { results: [ref("p1", 0)] } }))
+      .mockReturnValueOnce(Effect.fail(boom));
+    const q = createQuery({
+      store,
+      adapter: { fetch },
+      type: "planbooks_for_user",
+      id: "u1",
+      retry: Schedule.recurs(0),
+    });
+
+    await q.refetch();
+    expect(q.status).toBe("success");
+    expect(q.fetchedAt).toBeInstanceOf(Date);
+    expect(await q.promise).toEqual({
+      id: "u1",
+      type: "planbooks_for_user",
+      results: [ref("p1", 0)],
+      nextOffset: null,
+    });
+
+    await q.refetch();
+    expect(q.status).toBe("success");
+    expect(q.value?.results).toEqual([ref("p1", 0)]);
+    expect(q.error).toBe(boom);
+    q.destroy();
   });
 });
