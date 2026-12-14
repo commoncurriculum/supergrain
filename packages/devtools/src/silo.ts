@@ -10,7 +10,7 @@
 
 import {
   getSiloDevtools,
-  type HandleStatus,
+  type OutcomeStatus,
   type InternalHandle,
   type SiloDevtoolsBridge,
 } from "@supergrain/silo/devtools";
@@ -29,10 +29,10 @@ export type SiloEntryKind = "document" | "query";
 export interface SiloEntrySnapshot {
   /** Document id, or the stable params-key a query result is cached under. */
   readonly key: string;
-  /** Coarse lifecycle: `pending` | `success` | `error`. */
-  readonly status: HandleStatus;
+  /** How the last fetch ended: `none` | `success` | `error`. */
+  readonly status: OutcomeStatus;
   /** A (re)fetch is in flight. */
-  readonly isFetching: boolean;
+  readonly isPending: boolean;
   /** A value is currently cached (even if a later refetch errored). */
   readonly hasValue: boolean;
   /** The terminal `error` field is populated. */
@@ -152,7 +152,7 @@ function buildEntry(key: string, handle: InternalHandle, ctx: EntryContext): Sil
   const entry: Writable<SiloEntrySnapshot> = {
     key,
     status: handle.status,
-    isFetching: handle.isFetching,
+    isPending: handle.isPending,
     hasValue: handle.value !== undefined,
     hasError: handle.error !== undefined,
     failureCount: handle.failureCount,
@@ -175,10 +175,10 @@ function countEntries(groups: ReadonlyArray<SiloTypeSnapshot>): number {
   return groups.reduce((sum, group) => sum + group.entries.length, 0);
 }
 
-/** Live fetching/errored counts across a store's cache — cheap enough for an
+/** Live pending/errored counts across a store's cache — cheap enough for an
  * always-mounted indicator. */
 export interface SiloActivity {
-  readonly fetching: number;
+  readonly pending: number;
   readonly errored: number;
 }
 
@@ -187,14 +187,10 @@ export interface SiloActivity {
  * collapsed status dot only needs these two numbers; routing it through
  * `snapshotSilo` would allocate the entire grouped-entry tree and subscribe a
  * tracked scope to every handle field on every cached entry. This reads only
- * `isFetching` / `status`, so the dot re-renders on far fewer signals.
- *
- * Counts a handle as errored only on a *terminal* error (`status: "error"`): a
- * stale-while-revalidate success whose refetch failed keeps serving a value and
- * shouldn't redden the dot.
+ * `isPending` / `status`, so the dot re-renders on far fewer signals.
  */
 export function siloActivity(bridge: SiloDevtoolsBridge): SiloActivity {
-  const counts = { fetching: 0, errored: 0 };
+  const counts = { pending: 0, errored: 0 };
   countActivity(bridge.state.documents, counts);
   countActivity(bridge.state.queries, counts);
   return counts;
@@ -202,11 +198,11 @@ export function siloActivity(bridge: SiloDevtoolsBridge): SiloActivity {
 
 function countActivity(
   buckets: Map<string, Map<string, InternalHandle>>,
-  counts: { fetching: number; errored: number },
+  counts: { pending: number; errored: number },
 ): void {
   for (const bucket of buckets.values()) {
     for (const handle of bucket.values()) {
-      if (handle.isFetching) counts.fetching++;
+      if (handle.isPending) counts.pending++;
       else if (handle.status === "error") counts.errored++;
     }
   }

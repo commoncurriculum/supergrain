@@ -298,7 +298,7 @@ function find<K extends keyof M & string>(
       data: undefined,
       hasData: false,
       isPending: false,
-      isFetching: false,
+      isPending: false,
       fetchedAt: undefined,
       error: undefined,
       promise: undefined,
@@ -348,7 +348,7 @@ function insertDocument<K extends keyof M & string>(type: K, doc: M[K]): void {
       data: doc,
       hasData: true,
       isPending: false,
-      isFetching: false,
+      isPending: false,
       fetchedAt: new Date(),
       error: undefined,
       promise: Promise.resolve(doc),
@@ -368,7 +368,7 @@ function insertDocument<K extends keyof M & string>(type: K, doc: M[K]): void {
       // only overwrites `data` (last-write-wins).
       existing.status = "SUCCESS";
       existing.isPending = false;
-      existing.isFetching = false;
+      existing.isPending = false;
       existing.error = undefined;
       existing.fetchedAt = new Date();
       existing.resolve?.(doc);
@@ -379,7 +379,7 @@ function insertDocument<K extends keyof M & string>(type: K, doc: M[K]): void {
       // resolved promise so Suspense consumers see a usable value.
       existing.status = "SUCCESS";
       existing.isPending = false;
-      existing.isFetching = false;
+      existing.isPending = false;
       existing.error = undefined;
       existing.promise = Promise.resolve(doc);
       existing.fetchedAt = new Date();
@@ -410,7 +410,7 @@ function clearMemory(): void {
 }
 
 function resetHandle(handle: Handle<unknown>): void {
-  if (handle.isFetching) {
+  if (handle.isPending) {
     // Clear data but leave lifecycle alone — the in-flight fetch will
     // complete and re-populate normally.
     handle.data = undefined;
@@ -421,7 +421,7 @@ function resetHandle(handle: Handle<unknown>): void {
   handle.data = undefined;
   handle.hasData = false;
   handle.isPending = false;
-  handle.isFetching = false;
+  handle.isPending = false;
   handle.error = undefined;
   handle.promise = undefined;
   handle.fetchedAt = undefined;
@@ -458,7 +458,7 @@ function kickOffDocumentFetch<K extends keyof M & string>(
     const handle = state.documents[type]![id]!;
     handle.status = "PENDING";
     handle.isPending = true;
-    handle.isFetching = true;
+    handle.isPending = true;
     handle.error = undefined;
     handle.promise = promise;
     handle.resolve = resolve;
@@ -498,14 +498,14 @@ async drainDocumentChunk(type, chunkIds) {
         if (handle.hasData) {
           handle.status = "SUCCESS";
           handle.isPending = false;
-          handle.isFetching = false;
+          handle.isPending = false;
           handle.fetchedAt = new Date();
           handle.resolve?.(handle.data!);
         } else {
           const err = new Error(`@supergrain/silo: document not found after fetch: ${type}:${id}`);
           handle.status = "ERROR";
           handle.isPending = false;
-          handle.isFetching = false;
+          handle.isPending = false;
           handle.error = err;
           handle.reject?.(err);
         }
@@ -534,7 +534,7 @@ lifecycle.
 - **All state writes for one fetch completion live in one `batch()`.**
   The processor writes `handle.data` + `handle.hasData` (via
   `insertDocument`) and the Finder settles `status` / `isPending` /
-  `isFetching` / `fetchedAt` in that same outer batch. Subscribers see
+  `isPending` / `fetchedAt` in that same outer batch. Subscribers see
   one coherent state change — no transient `PENDING`-with-data frame.
 - **Writer ownership:**
   - `find` writes the handle's kickoff state (`status: "PENDING"`,
@@ -730,7 +730,7 @@ interface DocumentHandle<T> {
   readonly data: T | undefined;
   readonly hasData: boolean;
   readonly isPending: boolean; // true before first SUCCESS
-  readonly isFetching: boolean; // true during any active fetch
+  readonly isPending: boolean; // true during any active fetch
   readonly fetchedAt: Date | undefined;
   readonly error: Error | undefined;
   readonly promise: Promise<T> | undefined;

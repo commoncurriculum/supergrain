@@ -171,6 +171,10 @@ From `@supergrain/kernel`. Framework-agnostic primitives.
 
   > Coalesces signal writes inside `fn` into a single notification. Throws if `fn` returns a Promise (must be sync).
 
+- `type Handle<T, E>`, `type Outcome<T, E>`, `type OutcomeStatus`
+
+  > The shape every async handle in Supergrain shares (silo documents and queries, `@supergrain/queries`, husk's `reactivePromise` and `reactiveTask`). `status` is how the last finished run ended: `"none"` before one has, `"success"` with its `value`, or `"error"` with its `error` and the last good `value` kept. `isPending` says whether a run is in flight, independently of `status`. Types only; no runtime code.
+
 > Side-effect primitives (`resource`, `defineResource`, `reactivePromise`, `reactiveTask`) and the `modifier` DOM helper live in [`@supergrain/husk`](../husk/README.md) — a thin layer built on top of this package.
 
 ### React

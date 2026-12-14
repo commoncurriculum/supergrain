@@ -69,10 +69,10 @@ describe("createQuery", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
 
-    expect(q.status).toBe("pending");
+    expect(q.status).toBe("none");
     expect(q.value).toBeUndefined();
     expect(q.promise).toBeUndefined();
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
     expect(q.error).toBeUndefined();
     expect(q.failureCount).toBe(0);
     expect(q.lastError).toBeUndefined();
@@ -331,10 +331,10 @@ describe("empty results", () => {
 });
 
 // =============================================================================
-// isFetching state
+// isPending state
 // =============================================================================
 
-describe("isFetching", () => {
+describe("isPending", () => {
   it("is true during fetch and false after resolve", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
@@ -355,20 +355,20 @@ describe("isFetching", () => {
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     const pending = q.refetch();
 
-    expect(q.isFetching).toBe(true);
+    expect(q.isPending).toBe(true);
     // The engine starts the adapter on a fiber tick (the overall `deadline`
     // races it), so wait for the invocation before driving the deferred.
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     resolveFetch({ data: { results: [] }, meta: { nextOffset: null } });
     await pending;
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
   });
 });
 
 // =============================================================================
 // Reactive subscriptions on the query handle
 //
-// `q.value?.results`, `q.isFetching`, and `q.error` back the typical UI bindings
+// `q.value?.results`, `q.isPending`, and `q.error` back the typical UI bindings
 // (list display, spinner, error banner). A consumer subscribes to them via
 // `effect()` (or any equivalent), and re-rendering depends on those signals
 // firing when the underlying state changes. These tests pin that contract.
@@ -406,7 +406,7 @@ describe("reactive bindings on the query handle", () => {
     dispose(q);
   });
 
-  it("an effect tracking q.isFetching toggles on fetch start and resolve", async () => {
+  it("an effect tracking q.isPending toggles on fetch start and resolve", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
 
@@ -427,7 +427,7 @@ describe("reactive bindings on the query handle", () => {
 
     const fetchingHistory: Array<boolean> = [];
     effect(() => {
-      fetchingHistory.push(q.isFetching);
+      fetchingHistory.push(q.isPending);
     });
 
     expect(fetchingHistory).toEqual([false]);
@@ -768,7 +768,7 @@ describe("dispose", () => {
     expect(store.findInMemory("planbooks_for_user", "u1")).toBeUndefined();
   });
 
-  it("ignores isFetching after a fetch rejects following dispose", async () => {
+  it("ignores isPending after a fetch rejects following dispose", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
 
@@ -796,7 +796,7 @@ describe("dispose", () => {
     rejectFetch(new Error("post-dispose-failure"));
     await pending.catch(() => {});
 
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
   });
 });
 
@@ -945,7 +945,7 @@ describe("commit failures surface as ProcessorError", () => {
 
     await q.refetch();
 
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
     expect(q.error?._tag).toBe("ProcessorError");
     expect(q.lastError?._tag).toBe("ProcessorError");
     expect(q.status).toBe("error");
@@ -966,7 +966,7 @@ describe("adapter defects surface instead of vanishing", () => {
     await q.refetch();
 
     expect(q.error).toBeInstanceOf(AdapterError);
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
   });
 
   it("a dying adapter Effect settles as a non-retryable reason 'defect' error", async () => {
@@ -980,7 +980,7 @@ describe("adapter defects surface instead of vanishing", () => {
 
     expect(q.error).toBeInstanceOf(AdapterError);
     expect((q.error as AdapterError).reason).toBe("defect");
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
   });
 });
 
@@ -1068,7 +1068,7 @@ describe("DocumentStoreConfig.onError for query fetches", () => {
     // the fetch settled cleanly.
     expect(calls).toBe(2);
     expect(q.error).toBeUndefined();
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
   });
 });
 
@@ -1095,7 +1095,7 @@ describe("defect net for non-engine throws", () => {
 
     expect(q.error).toBeInstanceOf(AdapterError);
     expect((q.error as AdapterError).reason).toBe("defect");
-    expect(q.isFetching).toBe(false);
+    expect(q.isPending).toBe(false);
     dispose();
   });
 });
@@ -1204,7 +1204,7 @@ describe("single-flight supersession corners", () => {
 });
 
 describe("silo handle lifecycle", () => {
-  it("a failed refetch keeps the loaded value and success, and sets the error", async () => {
+  it("a failed refetch is an error that keeps the loaded value", async () => {
     const store = makeStore();
     const boom = new AdapterError({ type: "planbooks_for_user", keys: ["u1"], cause: "down" });
     const fetch = vi
@@ -1230,7 +1230,7 @@ describe("silo handle lifecycle", () => {
     });
 
     await q.refetch();
-    expect(q.status).toBe("success");
+    expect(q.status).toBe("error");
     expect(q.value?.results).toEqual([ref("p1", 0)]);
     expect(q.error).toBe(boom);
     dispose(q);
@@ -1287,7 +1287,7 @@ describe("page state already in the store", () => {
     store.clearMemory();
 
     expect(q.value).toBeUndefined();
-    expect(q.status).toBe("pending");
+    expect(q.status).toBe("none");
     dispose(q);
   });
 

@@ -57,7 +57,7 @@ describe('SKILL: "useDocument(\\"task\\", id) re-reads when id changes"', () => 
     expect(calls.flat()).toEqual(["a", "b"]);
   });
 
-  it("a silo handle exposes .value/.isFetching/.status and has no refetch", async () => {
+  it("a silo handle exposes .value/.isPending/.status and has no refetch", async () => {
     let handle: unknown;
     const { Provider, useDocument } = createDocumentStoreContext<Store>();
 
@@ -86,7 +86,7 @@ describe('SKILL: "useDocument(\\"task\\", id) re-reads when id changes"', () => 
     await waitFor(() => expect(screen.getByTestId("v").textContent).toBe("task-a"));
 
     const h = handle as Record<string, unknown>;
-    for (const f of ["value", "error", "isFetching", "status", "promise"]) {
+    for (const f of ["value", "error", "isPending", "status", "promise"]) {
       expect(f in h).toBe(true);
     }
     expect(h["refetch"]).toBeUndefined();
@@ -174,7 +174,7 @@ describe('SKILL: "`.value` is `undefined` until it resolves"', () => {
 
     // First observation is the pending state the `use(handle.promise!)` line
     // exists for: no value yet, but a promise to hand React.
-    expect(seen[0]).toEqual({ status: "pending", value: undefined, hasPromise: true });
+    expect(seen[0]).toEqual({ status: "none", value: undefined, hasPromise: true });
     expect(seen.at(-1)!.status).toBe("success");
   });
 });

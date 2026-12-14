@@ -120,7 +120,7 @@ function App() {
 }
 
 // 5. Read by (type, id) or (type, params). Both return reactive handles with
-//    flat, orthogonal fields: value, error, isFetching, fetchedAt, status,
+//    flat, orthogonal fields: value, error, isPending, fetchedAt, status,
 //    plus a stable `promise`.
 function UserCard({ id }: { id: string }) {
   const user = useDocument("user", id);
@@ -193,7 +193,7 @@ The key win over hand-rolling with `useState` + `useEffect` + `useRef` + `AbortC
 | Question                                                 | Primitive                                | Example                                                        |
 | -------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | "A domain entity from my API — shared, batched, cached." | `silo` (`useDocument`, `useQuery`)       | `useDocument("user", id)`                                      |
-| "An async Promise with the standard envelope."           | `reactivePromise` / `useReactivePromise` | `status`, `value`, `error`, `isFetching`, `promise` — inline   |
+| "An async Promise with the standard envelope."           | `reactivePromise` / `useReactivePromise` | `status`, `value`, `error`, `isPending`, `promise` — inline    |
 | "A reusable primitive, args at call site."               | `defineResource` + `useResource`         | `fetchUser`, `subscribeChannel`, anything you call many places |
 | "A one-off side effect with a custom state shape."       | `resource` / `useResource`               | WebSocket, timer, observer where you need a unique shape       |
 | "User-triggered work (save, submit) — no auto-run."      | `reactiveTask` / `useReactiveTask`       | mutations, form submits                                        |
@@ -231,7 +231,7 @@ The promise resolves exactly once on first success — later `insertDocument` ca
 
 Because fetches are batched, naive `use(user.promise!)` calls sprinkled through a list **don't waterfall** — the three `<UserCard>`s above collapse into one `userAdapter.find(["1", "2", "3"])` call before suspending. This is the piece that usually makes Suspense unusable at scale; here it's the default.
 
-Want inline loading UI instead? Drop the `use(user.promise!)` line and branch on `user.value` / `user.isFetching` / `user.error` (or `user.status`) directly. Same hook, same handle, no config switch.
+Want inline loading UI instead? Drop the `use(user.promise!)` line and branch on `user.value` / `user.isPending` / `user.error` (or `user.status`) directly. Same hook, same handle, no config switch.
 
 ## Install
 

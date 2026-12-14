@@ -18,7 +18,7 @@ import {
  * Create a reactive query handle for a paginated resource.
  *
  * Results, `nextOffset`, and sideloaded documents live in the store (reactive
- * via the store's per-(type,id) reactivity). Transient state — `isFetching`,
+ * via the store's per-(type,id) reactivity). Transient state — `isPending`,
  * `error`, `failureCount`, `lastError` — lives in a silo handle driven by the
  * store's own statechart, so it transitions exactly like a document handle's.
  *

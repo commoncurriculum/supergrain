@@ -149,9 +149,9 @@ function SeedUser({ user }: { user: User }) {
 
 const UserBadge = tracked(function UserBadge({ userId }: { userId: string | null | undefined }) {
   const handle = useDocument("user", userId);
-  if (handle.value === undefined && !handle.isFetching && handle.error === undefined)
+  if (handle.value === undefined && !handle.isPending && handle.error === undefined)
     return <span>no user</span>;
-  if (handle.value === undefined && handle.isFetching) return <span>loading</span>;
+  if (handle.value === undefined && handle.isPending) return <span>loading</span>;
   if (handle.error !== undefined) return <span>error: {handle.error.message}</span>;
   return <span>{handle.value !== undefined ? handle.value.attributes.firstName : null}</span>;
 });
@@ -162,7 +162,7 @@ const UserList = tracked(function UserList({ ids }: { ids: ReadonlyArray<string>
 
   if (handles.length === 0) return <span>no users</span>;
   if (handles.some((handle) => handle.error !== undefined)) return <span>error</span>;
-  if (handles.some((handle) => handle.value === undefined && handle.isFetching))
+  if (handles.some((handle) => handle.value === undefined && handle.isPending))
     return <span>loading</span>;
 
   return (
@@ -193,11 +193,11 @@ const UserRosterIndividually = tracked(function UserRosterIndividually({
         // Key by the requested id (handles are in id order) so a row stays with
         // its document across reorder/insert/remove — never the array index.
         <li key={idList[i]}>
-          {handle.status === "pending"
-            ? "loading"
+          {handle.status === "success"
+            ? handle.value.attributes.firstName
             : handle.status === "error"
               ? "error"
-              : handle.value.attributes.firstName}
+              : "loading"}
         </li>
       ))}
     </ul>
@@ -215,7 +215,7 @@ const UserRosterTogether = tracked(function UserRosterTogether({
 
   if (ids == null || ids.length === 0) return <span>no roster</span>;
   if (docs.status === "error") return <span>error</span>;
-  if (docs.status === "pending") return <span>loading</span>;
+  if (docs.status === "none") return <span>loading</span>;
 
   // `status === "success"` narrowed `docs.value` to the array — no `!` needed.
   return (
@@ -236,9 +236,9 @@ const DashboardView = tracked(function DashboardView({
     "dashboard",
     workspaceId == null ? null : { workspaceId, filters: { active: true } },
   );
-  if (handle.value === undefined && !handle.isFetching && handle.error === undefined)
+  if (handle.value === undefined && !handle.isPending && handle.error === undefined)
     return <span>no dashboard</span>;
-  if (handle.value === undefined && handle.isFetching) return <span>loading dashboard</span>;
+  if (handle.value === undefined && handle.isPending) return <span>loading dashboard</span>;
   if (handle.error !== undefined) return <span>error: {handle.error.message}</span>;
   return <span>users: {handle.value !== undefined ? handle.value.totalActiveUsers : null}</span>;
 });

@@ -4,7 +4,7 @@ Reactive side-effect primitives for Supergrain — the layer between `@supergrai
 
 - **`resource`** — inline reactive function with cleanup logic.
 - **`defineResource`** — reusable resource factory; args thunks make reruns explicit at the call site.
-- **`reactivePromise`** — async value shaped like a silo handle (`status`, `value`, `error`, `isFetching`, `promise`) with abort on rerun.
+- **`reactivePromise`** — async value shaped like a silo handle (`status`, `value`, `error`, `isPending`, `promise`) with abort on rerun.
 - **`reactiveTask`** — imperative Effect command (`.run(...)`), shaped like a silo handle (`status`, `value`, typed `error`).
 - **`modifier`** — element-scoped setup/teardown; signals inside setup drive targeted re-attach without re-rendering.
 
@@ -49,11 +49,11 @@ const Profile = tracked(() => {
 });
 ```
 
-The fields and lifecycle are a `@supergrain/silo` handle's:
+It is a kernel `Handle`, the same core a `@supergrain/silo` handle has:
 
-- `status`: `"pending"` until a run settles, `"success"` once one has resolved, `"error"` when none has and the latest rejected. A later rejection keeps `"success"` and the last `value`, and sets `error`.
+- `status`: how the last finished run ended. `"none"` until one has, `"success"` when it resolved, `"error"` when it rejected. A rejection keeps the last good `value`.
 - `value` is the latest result; `error` (`unknown`) the latest settled run's rejection, cleared by a success. A rerun can be for different inputs (a new `userId`), so while it's in flight, or after it rejects, `value` still belongs to the previous inputs.
-- `isFetching`: a run is in flight.
+- `isPending`: a run is in flight.
 - `promise` (for React 19 `use()`) resolves on the first success and is reused across reruns; it rejects if the first run rejects, and a later success hands out a new resolved one.
 
 Outside React, `reactivePromise(asyncFn)` returns the same envelope; pair with module-scope `createReactive`:
@@ -68,9 +68,9 @@ const user = reactivePromise(async (signal) => {
   return res.json() as Promise<User>;
 });
 
-user.status; // "pending" | "success" | "error"
+user.status; // "none" | "success" | "error"
 user.value; // User once status is "success"
-user.isFetching; // boolean
+user.isPending; // boolean
 await user.promise; // works with React 19 `use()` for Suspense
 
 state.userId = 2; // old fetch aborts, new one starts
@@ -176,11 +176,11 @@ opts.enabled = false; // listener detaches
 
 ## `reactiveTask(effectFn)` + `useReactiveTask(effectFn)`
 
-Imperative. No auto-tracking. Takes a function that returns an [Effect](https://effect.website) (`effect` is a peer dependency) and has the shape of a `@supergrain/silo` handle:
+Imperative. No auto-tracking. Takes a function that returns an [Effect](https://effect.website) (`effect` is a peer dependency) and is a kernel `Handle`, the same core a `@supergrain/silo` handle has:
 
-- `status`: `"pending"` until a run settles (including before the first `run()`), `"success"` once a run has succeeded, `"error"` when none has and the latest settled run failed. As with a silo handle, a later failure keeps `"success"` and the last `value`, and sets `error`.
+- `status`: how the last finished run ended. `"none"` until one has (including before the first `run()`), `"success"` when it succeeded, `"error"` when it failed. A failure keeps the last good `value`.
 - `value` is the latest success; `error` (the Effect's typed `E`) is the latest settled run's failure, cleared by a success. Narrowing on `status` types them.
-- `isFetching`: a run is in flight.
+- `isPending`: a run is in flight.
 - `run(...args)` resolves with the run's `Exit`; it never rejects.
 
 A new run interrupts the one in flight, and disposing (or unmounting) interrupts it too. A defect (a die or a throw) leaves the outcome as it was and goes to `reportError`.
@@ -194,8 +194,8 @@ import { useReactiveTask } from "@supergrain/husk/react";
 const SaveButton = tracked(({ draft }: { draft: Draft }) => {
   const save = useReactiveTask((d: Draft) => api.saveDraft(d)); // Effect<Draft, SaveError>
   return (
-    <button onClick={() => save.run(draft)} disabled={save.isFetching}>
-      {save.isFetching ? "Saving…" : save.error ? "Retry" : "Save"}
+    <button onClick={() => save.run(draft)} disabled={save.isPending}>
+      {save.isPending ? "Saving…" : save.error ? "Retry" : "Save"}
     </button>
   );
 });

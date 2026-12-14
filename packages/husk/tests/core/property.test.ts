@@ -28,7 +28,7 @@ describe("reactiveTask — lifecycle invariants", () => {
         expect(task.status).toBe("success");
         expect(task.value).toBe(value);
         expect(task.error).toBeUndefined();
-        expect(task.isFetching).toBe(false);
+        expect(task.isPending).toBe(false);
         dispose(task);
       }),
       { numRuns: 50 },
@@ -44,7 +44,7 @@ describe("reactiveTask — lifecycle invariants", () => {
         expect(task.status).toBe("error");
         expect(task.error).toBe(error);
         expect(task.value).toBeUndefined();
-        expect(task.isFetching).toBe(false);
+        expect(task.isPending).toBe(false);
         dispose(task);
       }),
       { numRuns: 50 },
@@ -85,7 +85,7 @@ describe("reactiveTask — lifecycle invariants", () => {
           status: task.status,
           value: task.value,
           error: task.error,
-          isFetching: task.isFetching,
+          isPending: task.isPending,
         });
         const before = snapshot();
         expect(Exit.isFailure(await task.run())).toBe(true);
@@ -95,20 +95,20 @@ describe("reactiveTask — lifecycle invariants", () => {
     );
   });
 
-  it("isFetching is true exactly while a run is in flight", async () => {
+  it("isPending is true exactly while a run is in flight", async () => {
     await fc.assert(
       fc.asyncProperty(valueArbitrary, async (value) => {
         const gate = Effect.runSync(Deferred.make<number>());
         const task = reactiveTask(() => Deferred.await(gate));
 
-        expect(task.isFetching).toBe(false);
+        expect(task.isPending).toBe(false);
         const run = task.run();
-        expect(task.isFetching).toBe(true);
+        expect(task.isPending).toBe(true);
 
         Effect.runSync(Deferred.succeed(gate, value));
         await run;
 
-        expect(task.isFetching).toBe(false);
+        expect(task.isPending).toBe(false);
         expect(task.value).toBe(value);
         dispose(task);
       }),

@@ -17,7 +17,7 @@ import { reactivePromise, type ReactivePromise } from "../async";
  *     const res = await fetch(`/users/${store.selectedUserId}`, { signal });
  *     return res.json() as Promise<User>;
  *   });
- *   if (user.status === "pending") return <Spinner />;
+ *   if (user.status === "none") return <Spinner />;
  *   if (user.status === "error") return <ErrorMessage error={user.error} />;
  *   return <div>{user.value.name}</div>;
  * });

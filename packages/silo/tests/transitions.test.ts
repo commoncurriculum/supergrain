@@ -23,9 +23,9 @@ describe("makeIdleHandle", () => {
     const h = makeIdleHandle();
     expect(h.value).toBeUndefined();
     expect(h.error).toBeUndefined();
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
     expect(h.fetchedAt).toBeUndefined();
-    expect(h.status).toBe("pending");
+    expect(h.status).toBe("none");
     expect(h.promise).toBeUndefined();
   });
 });
@@ -35,9 +35,9 @@ describe("applyEvent — fetch()", () => {
     const h = makeIdleHandle();
     applyEvent(h, HandleEvent.fetch());
 
-    expect(h.isFetching).toBe(true);
+    expect(h.isPending).toBe(true);
     expect(h.value).toBeUndefined();
-    expect(h.status).toBe("pending");
+    expect(h.status).toBe("none");
     expect(h.promise).toBeInstanceOf(Promise);
   });
 
@@ -79,7 +79,7 @@ describe("applyEvent — settled()", () => {
     applyEvent(h, HandleEvent.insert(7));
     applyEvent(h, HandleEvent.settled(h.generation));
 
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
     expect(h.value).toBe(7);
     expect(h.status).toBe("success");
   });
@@ -106,7 +106,7 @@ describe("applyEvent — failed(err)", () => {
     expect(h.error).toBe(e);
     expect(h.value).toBeUndefined();
     expect(h.status).toBe("error");
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
     await expect(h.promise).rejects.toBe(e);
   });
 
@@ -119,8 +119,8 @@ describe("applyEvent — failed(err)", () => {
 
     expect(h.value).toBe(5); // value survives
     expect(h.error).toBe(e);
-    expect(h.status).toBe("success"); // value present => success despite error
-    expect(h.isFetching).toBe(false);
+    expect(h.status).toBe("error"); // the last run failed, even with a value kept
+    expect(h.isPending).toBe(false);
   });
 });
 
@@ -147,10 +147,10 @@ describe("applyEvent — aborted()", () => {
     applyEvent(h, HandleEvent.fetch());
     applyEvent(h, HandleEvent.aborted());
 
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
     expect(h.value).toBeUndefined();
     expect(h.error).toBeUndefined();
-    expect(h.status).toBe("pending");
+    expect(h.status).toBe("none");
   });
 
   it("leaves a pending first-load promise pending for a later fetch to settle", async () => {
@@ -179,8 +179,8 @@ describe("applyEvent — aborted()", () => {
 
     expect(h.value).toBe(5);
     expect(h.error).toBe(e);
-    expect(h.status).toBe("success");
-    expect(h.isFetching).toBe(false);
+    expect(h.status).toBe("error");
+    expect(h.isPending).toBe(false);
   });
 });
 
@@ -196,7 +196,7 @@ describe("applyEvent — reset()", () => {
     expect(h.value).toBeUndefined();
     expect(h.error).toBeUndefined();
     expect(h.fetchedAt).toBeUndefined();
-    expect(h.status).toBe("pending");
+    expect(h.status).toBe("none");
     expect(h.promise).toBeUndefined();
   });
 
@@ -208,7 +208,7 @@ describe("applyEvent — reset()", () => {
     applyEvent(h, HandleEvent.reset());
 
     expect(h.value).toBeUndefined();
-    expect(h.isFetching).toBe(true);
+    expect(h.isPending).toBe(true);
     expect(h.promise).toBe(inflight);
   });
 });
@@ -226,8 +226,8 @@ describe("applyEvent — insert(undefined) is a no-op", () => {
 
     expect(h.value).toBeUndefined();
     expect(h.fetchedAt).toBeUndefined();
-    expect(h.status).toBe("pending");
-    expect(h.isFetching).toBe(true);
+    expect(h.status).toBe("none");
+    expect(h.isPending).toBe(true);
 
     const boom = err();
     applyEvent(h, HandleEvent.failed(boom, h.generation));
@@ -278,24 +278,24 @@ describe("applyEvent — generation fencing", () => {
     expect(h.failureCount).toBe(0);
     applyEvent(h, HandleEvent.failed(err(), staleGen));
     expect(h.error).toBeUndefined();
-    expect(h.isFetching).toBe(true);
+    expect(h.isPending).toBe(true);
     applyEvent(h, HandleEvent.settled(staleGen));
-    expect(h.isFetching).toBe(true);
+    expect(h.isPending).toBe(true);
     applyEvent(h, HandleEvent.aborted(staleGen));
-    expect(h.isFetching).toBe(true);
+    expect(h.isPending).toBe(true);
 
     // The fresh cycle's stamped events apply normally.
     applyEvent(h, HandleEvent.retrying(err(), h.generation));
     expect(h.failureCount).toBe(1);
     applyEvent(h, HandleEvent.aborted(h.generation));
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
   });
 
   it("applies an unstamped aborted() unconditionally (destroy ends activity regardless of cycle)", () => {
     const h = makeIdleHandle();
     applyEvent(h, HandleEvent.fetch());
     applyEvent(h, HandleEvent.aborted());
-    expect(h.isFetching).toBe(false);
+    expect(h.isPending).toBe(false);
   });
 });
 

@@ -1,40 +1,32 @@
-import { batch, type SymbolDisposable } from "@supergrain/kernel";
+import { batch, type Handle, type OutcomeStatus, type SymbolDisposable } from "@supergrain/kernel";
 
 import { resource } from "./resource";
 
 /**
- * A reactive async value with a `@supergrain/silo` handle's fields and
- * lifecycle, read per-field inside a `tracked()` component or an `effect()`:
- * - `success` — a run has resolved; `value` is the latest result, kept when a
- *   later run rejects (that rejection is in `error`).
- * - `error`   — no run has resolved and the latest settled run rejected.
- * - `pending` — no run has settled yet.
+ * A reactive async value as a kernel `Handle`, read per-field inside a
+ * `tracked()` component or an `effect()`: `status` is how the last finished
+ * run ended (`"none"` before one has), `value` the last resolved result (kept
+ * when a later run rejects), `error` the last run's rejection, and
+ * `isPending` whether a run is in flight.
  *
- * Unlike a silo handle, a rerun can be for different inputs, so while it is
- * in flight, or after it rejects, `value` is the previous inputs' result.
+ * A rerun can be for different inputs, so while it is in flight, or after it
+ * rejects, `value` is the previous inputs' result.
  *
- * `isFetching` says a run is in flight. `promise` (for React 19's `use()`)
- * resolves on the first success and is reused across reruns; it rejects if the
- * first run rejects, and a later success hands out a new resolved one.
+ * `promise` (for React 19's `use()`) resolves on the first success and is
+ * reused across reruns; it rejects if the first run rejects, and a later
+ * success hands out a new resolved one.
  *
  * Inline sugar over `resource`. Reactive reads in the sync prefix of
  * `asyncFn` (before the first `await`) are tracked — when they change, the
  * current run is aborted via `abortSignal` and a fresh run starts.
  */
-export type ReactivePromise<T> = (
-  | { readonly status: "pending"; readonly value: undefined; readonly error: undefined }
-  | { readonly status: "success"; readonly value: T; readonly error: unknown }
-  | { readonly status: "error"; readonly value: undefined; readonly error: unknown }
-) & {
-  readonly isFetching: boolean;
-  readonly promise: Promise<T>;
-};
+export type ReactivePromise<T> = Handle<T, unknown> & { readonly promise: Promise<T> };
 
 interface PromiseState<T> {
-  status: "pending" | "success" | "error";
+  status: OutcomeStatus;
   value: T | undefined;
   error: unknown;
-  isFetching: boolean;
+  isPending: boolean;
   promise: Promise<T>;
 }
 
@@ -52,9 +44,9 @@ function silenced<T>(promise: Promise<T>): Promise<T> {
  *   return res.json();
  * });
  *
- * user.status;      // "pending" | "success" | "error"
+ * user.status;      // "none" | "success" | "error"
  * user.value;       // T once status is "success"
- * user.isFetching;  // boolean
+ * user.isPending;   // boolean
  * await user.promise;
  *
  * userId(2); // old fetch aborted, new one starts
@@ -70,13 +62,14 @@ export function reactivePromise<T>(
       settleFirst = { resolve, reject };
     }),
   );
+  let promiseRejected = false;
 
   return resource<PromiseState<T>>(
-    { status: "pending", value: undefined, error: undefined, isFetching: false, promise: first },
+    { status: "none", value: undefined, error: undefined, isPending: false, promise: first },
     (state, { abortSignal, onCleanup }) => {
-      state.isFetching = true;
+      state.isPending = true;
       onCleanup(() => {
-        state.isFetching = false;
+        state.isPending = false;
       });
 
       const p: Promise<T> = (() => {
@@ -91,11 +84,12 @@ export function reactivePromise<T>(
         (v) => {
           if (abortSignal.aborted) return;
           batch(() => {
-            if (state.status === "error") state.promise = Promise.resolve(v);
+            if (promiseRejected) state.promise = Promise.resolve(v);
+            promiseRejected = false;
             state.status = "success";
             state.value = v;
             state.error = undefined;
-            state.isFetching = false;
+            state.isPending = false;
           });
           settleFirst?.resolve(v);
           settleFirst = undefined;
@@ -103,10 +97,11 @@ export function reactivePromise<T>(
         (error: unknown) => {
           if (abortSignal.aborted) return;
           batch(() => {
-            if (state.status !== "success") state.status = "error";
+            state.status = "error";
             state.error = error;
-            state.isFetching = false;
+            state.isPending = false;
           });
+          if (settleFirst) promiseRejected = true;
           settleFirst?.reject(error);
           settleFirst = undefined;
         },

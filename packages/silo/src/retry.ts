@@ -14,7 +14,7 @@ import { Duration, Schedule } from "effect";
  * `find` and a `createQuery` fetch retry identically out of the box.
  *
  * Because retries run inside the in-flight fetch, a permanently-failing request
- * keeps `isFetching: true` and never settles the terminal `error`. It is **not**
+ * keeps `isPending: true` and never settles the terminal `error`. It is **not**
  * silent, though: every failed attempt fires `onError` and bumps the handle's
  * `failureCount` / `lastError`, so an outage is observable while retrying. To
  * make it terminate instead, bound it with a `deadline`, a bounded schedule

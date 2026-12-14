@@ -321,7 +321,7 @@ export function createRemoteQueryStore<Request = unknown>(
     for (const bucket of entries.values()) {
       for (const entry of bucket.values()) {
         if (
-          !unwrap(entry.handle).isFetching &&
+          !unwrap(entry.handle).isPending &&
           [...entry.observers].some(
             (options) => optionOf(options, trigger) && isStaleFor(entry, options),
           )
@@ -347,7 +347,7 @@ export function createRemoteQueryStore<Request = unknown>(
       }
       const entry = entryFor(query, params);
       const raw = unwrap(entry.handle);
-      if (!raw.isFetching && raw.value === undefined && raw.error === undefined) void start(entry);
+      if (!raw.isPending && raw.value === undefined && raw.error === undefined) void start(entry);
       return entry.handle as unknown as RemoteQueryHandle<Result>;
     },
 
@@ -369,7 +369,7 @@ export function createRemoteQueryStore<Request = unknown>(
       entry.gcTime = Math.max(entry.gcTime, options.gcTime ?? entry.gcTime);
       clearTimeout(entry.gcTimer);
       updateInterval(entry);
-      if (!unwrap(entry.handle).isFetching && isStaleFor(entry, observer)) void start(entry);
+      if (!unwrap(entry.handle).isPending && isStaleFor(entry, observer)) void start(entry);
       return () => {
         entry.observers.delete(observer);
         if (--observerCount === 0 && typeof document !== "undefined") {
