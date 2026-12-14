@@ -1,6 +1,7 @@
 import type { CreateQueryParams, Query, QueryEnvelope, QueryModel } from "./types";
 
-import { batch, createReactive } from "@supergrain/kernel";
+import { batch, createReactive, effect, unwrap } from "@supergrain/kernel";
+import { getActiveSub, setActiveSub } from "@supergrain/kernel/internal";
 import { type DocumentTypes, type SiloError } from "@supergrain/silo";
 import {
   applyEvent,
@@ -77,9 +78,9 @@ export function createQuery<
 
   // Transient fetch state, driven through silo's handle statechart so the
   // Fetch / Retrying / Failed / Settled transitions are the store's own —
-  // not a reimplementation that can drift. Each commit inserts the stored page
-  // state into the handle too, so `value`, `status`, `fetchedAt` and `promise`
-  // follow a document handle's rules.
+  // not a reimplementation that can drift. The stored page state is inserted
+  // into the handle on each commit and whenever the store slot changes, so
+  // `value`, `status`, `fetchedAt` and `promise` follow a document handle's rules.
   const handle = createReactive(
     Object.assign(makeIdleHandle(), {
       async fetchNextPage(): Promise<void> {
@@ -101,6 +102,7 @@ export function createQuery<
         flight.controller?.abort();
         flight.controller = undefined;
         batch(() => applyEvent(handle, HandleEvent.aborted()));
+        stopMirror();
         unsub?.();
       },
     }),
@@ -111,6 +113,18 @@ export function createQuery<
   function readSlot(): QueryModel<K, T> | undefined {
     return store.findInMemory(type, id) as QueryModel<K, T> | undefined;
   }
+
+  // Page state already in the store (a remount, a seeded store, another handle
+  // on the same (type, id), a socket insert) reaches this handle too. Created
+  // untracked so a query made during a render outlives that render's effect.
+  const stopMirror = untracked(() =>
+    effect(() => {
+      const slot = readSlot();
+      if (slot !== undefined && slot !== unwrap(handle).value) {
+        batch(() => applyEvent(handle, HandleEvent.insert(slot, "replace")));
+      }
+    }),
+  );
 
   /** Write a successful page into the store (sideloads + merged results). */
   function commitPage(res: QueryEnvelope<T>, offset: number): void {
@@ -175,4 +189,14 @@ export function createQuery<
   });
 
   return handle as unknown as Query<T>;
+}
+
+function untracked<R>(run: () => R): R {
+  const previous = getActiveSub();
+  setActiveSub(undefined);
+  try {
+    return run();
+  } finally {
+    setActiveSub(previous);
+  }
 }

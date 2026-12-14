@@ -52,7 +52,7 @@ const Profile = tracked(() => {
 The fields and lifecycle are a `@supergrain/silo` handle's:
 
 - `status`: `"pending"` until a run settles, `"success"` once one has resolved, `"error"` when none has and the latest rejected. A later rejection keeps `"success"` and the last `value`, and sets `error`.
-- `value` is the latest result; `error` (`unknown`) the latest settled run's rejection, cleared by a success.
+- `value` is the latest result; `error` (`unknown`) the latest settled run's rejection, cleared by a success. A rerun can be for different inputs (a new `userId`), so while it's in flight, or after it rejects, `value` still belongs to the previous inputs.
 - `isFetching`: a run is in flight.
 - `promise` (for React 19 `use()`) resolves on the first success and is reused across reruns; it rejects if the first run rejects, and a later success hands out a new resolved one.
 

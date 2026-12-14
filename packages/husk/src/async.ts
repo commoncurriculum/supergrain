@@ -10,6 +10,9 @@ import { resource } from "./resource";
  * - `error`   — no run has resolved and the latest settled run rejected.
  * - `pending` — no run has settled yet.
  *
+ * Unlike a silo handle, a rerun can be for different inputs, so while it is
+ * in flight, or after it rejects, `value` is the previous inputs' result.
+ *
  * `isFetching` says a run is in flight. `promise` (for React 19's `use()`)
  * resolves on the first success and is reused across reruns; it rejects if the
  * first run rejects, and a later success hands out a new resolved one.

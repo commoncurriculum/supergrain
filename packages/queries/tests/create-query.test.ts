@@ -1236,3 +1236,68 @@ describe("silo handle lifecycle", () => {
     q.destroy();
   });
 });
+
+describe("page state already in the store", () => {
+  const page = {
+    id: "u1",
+    type: "planbooks_for_user" as const,
+    results: [ref("p1", 0)],
+    nextOffset: 1,
+  };
+
+  it("a query created over a populated slot starts with its value, without fetching", () => {
+    const store = makeStore();
+    store.insertDocument("planbooks_for_user", page);
+    const { adapter, fetch } = makeAdapter();
+
+    const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+
+    expect(q.status).toBe("success");
+    expect(q.value?.results).toEqual([ref("p1", 0)]);
+    expect(fetch).not.toHaveBeenCalled();
+    q.destroy();
+  });
+
+  it("a page another handle commits reaches every handle on the same slot", async () => {
+    const store = makeStore();
+    const { adapter, fetch } = makeAdapter();
+    fetch.mockReturnValueOnce(
+      Effect.succeed({ data: { results: [ref("p1", 0)] }, meta: { nextOffset: 1 } }),
+    );
+    const a = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+    const b = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+
+    await a.refetch();
+
+    expect(b.status).toBe("success");
+    expect(b.value?.results).toEqual([ref("p1", 0)]);
+    a.destroy();
+    b.destroy();
+  });
+
+  it("a destroyed query stops following the slot", () => {
+    const store = makeStore();
+    const { adapter } = makeAdapter();
+    const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+    q.destroy();
+
+    store.insertDocument("planbooks_for_user", page);
+
+    expect(q.value).toBeUndefined();
+  });
+
+  it("a query created inside an effect keeps following the slot after that effect stops", () => {
+    const store = makeStore();
+    const { adapter } = makeAdapter();
+    let q: ReturnType<typeof createQuery<TypeToModel, "planbooks_for_user", PlanbookRef>>;
+    const stop = effect(() => {
+      q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+    });
+    stop();
+
+    store.insertDocument("planbooks_for_user", page);
+
+    expect(q!.value?.results).toEqual([ref("p1", 0)]);
+    q!.destroy();
+  });
+});
