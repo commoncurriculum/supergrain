@@ -153,6 +153,34 @@ describe("reactiveTask", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a run started by an interrupted run's finalizer wins", async () => {
+    const d = gate<string>();
+    let third: Promise<Exit.Exit<string, Refused>> | undefined = undefined;
+    const task: ReactiveTask<[number], string, Refused> = reactiveTask((n: number) =>
+      n === 1
+        ? Effect.never.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                third = task.run(3);
+              }),
+            ),
+          )
+        : n === 2
+          ? Effect.succeed("stale")
+          : Deferred.await(d),
+    );
+
+    const first = task.run(1);
+    await task.run(2);
+    await first;
+    expect(task.isRunning).toBe(true);
+
+    Effect.runSync(Deferred.succeed(d, "latest"));
+    await third;
+    expect(task.value).toBe("latest");
+    expect(task.isRunning).toBe(false);
+  });
+
   it("a defect alongside a typed failure is still reported", async () => {
     const reportError = vi.fn();
     vi.stubGlobal("reportError", reportError);

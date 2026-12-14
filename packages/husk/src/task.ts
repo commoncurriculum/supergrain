@@ -87,10 +87,11 @@ export function reactiveTask<Args extends unknown[], A, E>(
             Exit.die(new Error("@supergrain/husk: reactiveTask has been disposed")),
           );
         }
-        if (current?.fiber) Effect.runFork(Fiber.interrupt(current.fiber));
+        const previous = current?.fiber;
         const owner: Run = {};
         current = owner;
-        // The effect's synchronous part runs inside runFork and may start another run.
+        // The previous run's finalizers and this effect's synchronous part may start another run.
+        if (previous) Effect.runFork(Fiber.interrupt(previous));
         const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
         owner.fiber = fiber;
         if (current === owner) {
