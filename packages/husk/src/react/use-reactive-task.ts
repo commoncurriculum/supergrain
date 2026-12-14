@@ -15,7 +15,7 @@ import { reactiveTask, type ReactiveTask } from "../task";
  * @example
  * ```tsx
  * const EditForm = tracked(({ id }: { id: string }) => {
- *   const save = useReactiveTask((name: string) => client.call(rpcs.renameUser, { id, name }));
+ *   const save = useReactiveTask((name: string) => renameUser(id, name));
  *   return (
  *     <button onClick={() => save.run(draftName)} disabled={save.isRunning}>
  *       Save

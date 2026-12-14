@@ -38,7 +38,7 @@ interface TaskState<Args extends unknown[], A, E> {
 /**
  * @example
  * ```ts
- * const save = reactiveTask((id: string, name: string) => client.call(rpcs.renameUser, { id, name }));
+ * const save = reactiveTask((id: string, name: string) => renameUser(id, name));
  *
  * <button onClick={() => save.run(id, name)} disabled={save.isRunning}>Save</button>
  * {save.status === "error" && <FieldErrors error={save.error} />}
