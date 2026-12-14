@@ -71,8 +71,9 @@ export function reactiveTask<Args extends unknown[], A, E>(
         state.status = "idle";
       }
     });
-    if (Exit.isFailure(exit) && Option.isNone(failure) && !Cause.isInterruptedOnly(exit.cause)) {
-      globalThis.reportError?.(Cause.squash(exit.cause));
+    const defect = Exit.isFailure(exit) ? Cause.dieOption(exit.cause) : Option.none();
+    if (Option.isSome(defect)) {
+      globalThis.reportError?.(defect.value);
     }
   };
 
