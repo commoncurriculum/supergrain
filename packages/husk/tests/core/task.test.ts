@@ -103,6 +103,31 @@ describe("reactiveTask", () => {
     expect(task.value).toBe("fresh");
   });
 
+  it("a run started while another run starts synchronously wins and interrupts it", async () => {
+    const d = gate<string>();
+    let second: Promise<Exit.Exit<string, Refused>> | undefined = undefined;
+    const task: ReactiveTask<[number], string, Refused> = reactiveTask((n: number) =>
+      n === 1
+        ? Effect.zipRight(
+            Effect.sync(() => {
+              second = task.run(2);
+            }),
+            Effect.never,
+          )
+        : Deferred.await(d),
+    );
+
+    const firstExit = await task.run(1);
+    expect(Exit.isInterrupted(firstExit)).toBe(true);
+    expect(task.isRunning).toBe(true);
+
+    Effect.runSync(Deferred.succeed(d, "latest"));
+    await second;
+    expect(task.status).toBe("success");
+    expect(task.value).toBe("latest");
+    expect(task.isRunning).toBe(false);
+  });
+
   it("a defect leaves the outcome, reports the error, and resolves a die Exit", async () => {
     const reportError = vi.fn();
     vi.stubGlobal("reportError", reportError);

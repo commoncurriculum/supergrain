@@ -47,11 +47,14 @@ interface TaskState<Args extends unknown[], A, E> {
 export function reactiveTask<Args extends unknown[], A, E>(
   effectFn: (...args: Args) => Effect.Effect<A, E>,
 ): ReactiveTask<Args, A, E> & SymbolDisposable {
-  let current: Fiber.RuntimeFiber<A, E> | undefined = undefined;
+  interface Run {
+    fiber?: Fiber.RuntimeFiber<A, E>;
+  }
+  let current: Run | undefined = undefined;
   let disposed = false;
 
-  const settle = (fiber: Fiber.RuntimeFiber<A, E>, exit: Exit.Exit<A, E>) => {
-    if (current !== fiber) return;
+  const settle = (owner: Run, exit: Exit.Exit<A, E>) => {
+    if (current !== owner) return;
     current = undefined;
     const failure = Exit.isFailure(exit) ? Cause.failureOption(exit.cause) : Option.none();
     batch(() => {
@@ -85,15 +88,22 @@ export function reactiveTask<Args extends unknown[], A, E>(
             Exit.die(new Error("@supergrain/husk: reactiveTask has been disposed")),
           );
         }
-        if (current) Effect.runFork(Fiber.interrupt(current));
+        if (current?.fiber) Effect.runFork(Fiber.interrupt(current.fiber));
+        const owner: Run = {};
+        current = owner;
+        // The effect's synchronous part runs inside runFork and may start another run.
         const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
-        current = fiber;
+        owner.fiber = fiber;
+        if (current !== owner) {
+          Effect.runFork(Fiber.interrupt(fiber));
+          return Effect.runPromise(Fiber.await(fiber));
+        }
         batch(() => {
           state.isRunning = true;
           if (state.status === "idle") state.status = "pending";
         });
         return Effect.runPromise(Fiber.await(fiber)).then((exit) => {
-          settle(fiber, exit);
+          settle(owner, exit);
           return exit;
         });
       }),
@@ -101,7 +111,7 @@ export function reactiveTask<Args extends unknown[], A, E>(
 
   return registerDisposer(state, () => {
     disposed = true;
-    const fiber = current;
+    const fiber = current?.fiber;
     current = undefined;
     batch(() => {
       state.isRunning = false;
