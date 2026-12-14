@@ -5,4 +5,5 @@ export {
   type ResourceContext,
   type ResourceFactory,
 } from "./resource";
-export { reactivePromise, reactiveTask, type ReactivePromise, type ReactiveTask } from "./async";
+export { reactivePromise, type ReactivePromise } from "./async";
+export { reactiveTask, type ReactiveTask, type TaskOutcome, type TaskStatus } from "./task";

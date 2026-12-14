@@ -1,6 +1,6 @@
-import { createReactive, type SymbolDisposable } from "@supergrain/kernel";
+import type { SymbolDisposable } from "@supergrain/kernel";
 
-import { registerDisposer, resource } from "./resource";
+import { resource } from "./resource";
 
 /**
  * A reactive async value. The envelope fields (`data`, `error`,
@@ -12,9 +12,8 @@ import { registerDisposer, resource } from "./resource";
  * tracked — when they change, the current run is aborted via
  * `abortSignal` and a fresh run starts.
  *
- * Field names match the ecosystem (SWR / TanStack Query / Apollo /
- * URQL) and `@supergrain/silo` exactly: `.data` for the resolved value,
- * `.promise` for the stable thenable handle.
+ * `.data` holds the resolved value and `.promise` is the stable thenable
+ * handle.
  */
 export interface ReactivePromise<T> {
   readonly data: T | null;
@@ -27,22 +26,6 @@ export interface ReactivePromise<T> {
   readonly promise: Promise<T>;
 }
 
-/**
- * Imperative async command. No auto-tracking; call `run(...)` to
- * trigger. Same envelope fields as `ReactivePromise`. Use for
- * user-initiated mutations (form submits, save buttons).
- */
-export interface ReactiveTask<Args extends unknown[], T> {
-  readonly data: T | null;
-  readonly error: unknown;
-  readonly isPending: boolean;
-  readonly isResolved: boolean;
-  readonly isRejected: boolean;
-  readonly isSettled: boolean;
-  readonly isReady: boolean;
-  run(...args: Args): Promise<T>;
-}
-
 interface PromiseEnvelope<T> {
   data: T | null;
   error: unknown;
@@ -52,17 +35,6 @@ interface PromiseEnvelope<T> {
   isSettled: boolean;
   isReady: boolean;
   promise: Promise<T>;
-}
-
-interface TaskEnvelope<Args extends unknown[], T> {
-  data: T | null;
-  error: unknown;
-  isPending: boolean;
-  isResolved: boolean;
-  isRejected: boolean;
-  isSettled: boolean;
-  isReady: boolean;
-  run: (...args: Args) => Promise<T>;
 }
 
 interface Deferred<T> {
@@ -156,91 +128,4 @@ export function reactivePromise<T>(
       );
     },
   ) as ReactivePromise<T> & SymbolDisposable;
-}
-
-/**
- * @example
- * ```ts
- * const saveUser = reactiveTask(async (id: string, name: string) => {
- *   const res = await fetch(`/users/${id}`, {
- *     method: "PATCH",
- *     body: JSON.stringify({ name }),
- *   });
- *   return res.json();
- * });
- *
- * <button onClick={() => saveUser.run(id, name)} disabled={saveUser.isPending}>
- *   Save
- * </button>
- * ```
- */
-export function reactiveTask<Args extends unknown[], T>(
-  asyncFn: (...args: Args) => Promise<T>,
-): ReactiveTask<Args, T> & SymbolDisposable {
-  let generation = 0;
-  let disposed = false;
-
-  const state = createReactive<TaskEnvelope<Args, T>>({
-    data: null,
-    error: null,
-    isPending: false,
-    isResolved: false,
-    isRejected: false,
-    isSettled: false,
-    isReady: false,
-    run: (...args: Args): Promise<T> => {
-      if (disposed) {
-        const rejected = Promise.reject(
-          new Error("@supergrain/husk: reactiveTask has been disposed"),
-        );
-        // Attach a handler so fire-and-forget callers (e.g. an onClick that
-        // dispatches `run()` without awaiting) don't surface as unhandled
-        // rejections. Awaiters still observe the rejection.
-        rejected.catch(() => {});
-        return rejected;
-      }
-      const gen = ++generation;
-      state.isPending = true;
-      state.isResolved = false;
-      state.isRejected = false;
-
-      const p: Promise<T> = (() => {
-        try {
-          return Promise.resolve(asyncFn(...args));
-        } catch (error) {
-          return Promise.reject<T>(error);
-        }
-      })();
-
-      return p.then(
-        (v) => {
-          if (!disposed && gen === generation) {
-            state.data = v;
-            state.error = null;
-            state.isResolved = true;
-            state.isRejected = false;
-            state.isSettled = true;
-            state.isReady = true;
-            state.isPending = false;
-          }
-          return v;
-        },
-        (error) => {
-          if (!disposed && gen === generation) {
-            state.error = error;
-            state.isResolved = false;
-            state.isRejected = true;
-            state.isSettled = true;
-            state.isPending = false;
-          }
-          throw error;
-        },
-      );
-    },
-  }) as TaskEnvelope<Args, T>;
-
-  return registerDisposer(state, () => {
-    disposed = true;
-    state.isPending = false;
-  });
 }

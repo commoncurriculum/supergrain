@@ -5,7 +5,7 @@ Reactive side-effect primitives for Supergrain — the layer between `@supergrai
 - **`resource`** — inline reactive function with cleanup logic.
 - **`defineResource`** — reusable resource factory; args thunks make reruns explicit at the call site.
 - **`reactivePromise`** — async envelope (`data`, `error`, `isPending`, …) with abort on rerun.
-- **`reactiveTask`** — imperative async command (`.run(...)`).
+- **`reactiveTask`** — imperative Effect command (`.run(...)`), shaped like a silo handle (`status`, `value`, typed `error`).
 - **`modifier`** — element-scoped setup/teardown; signals inside setup drive targeted re-attach without re-rendering.
 
 ## Install
@@ -167,9 +167,16 @@ const cursor = resource({ x: 0, y: 0 }, (state, { onCleanup }) => {
 opts.enabled = false; // listener detaches
 ```
 
-## `reactiveTask(asyncFn)` + `useReactiveTask(asyncFn)`
+## `reactiveTask(effectFn)` + `useReactiveTask(effectFn)`
 
-Imperative. No auto-tracking. Same envelope shape as `reactivePromise`, plus `.run(...args)`.
+Imperative. No auto-tracking. Takes a function that returns an [Effect](https://effect.website) (`effect` is a peer dependency) and has the shape of a `@supergrain/silo` handle:
+
+- `status`: `"idle"` until the first `run()`, `"pending"` through that first run, then `"success"` or `"error"` from the latest run that settled. A re-run keeps the previous outcome until it settles.
+- `value` on success, `error` (the Effect's typed `E`) on error. Narrowing on `status` types them.
+- `isRunning`: a run is in flight.
+- `run(...args)` resolves with the run's `Exit`; it never rejects.
+
+A new run interrupts the one in flight, and disposing (or unmounting) interrupts it too. A defect (a die or a throw) leaves the outcome as it was and goes to `reportError`.
 
 In React:
 
@@ -178,32 +185,26 @@ import { tracked } from "@supergrain/kernel/react";
 import { useReactiveTask } from "@supergrain/husk/react";
 
 const SaveButton = tracked(({ draft }: { draft: Draft }) => {
-  const save = useReactiveTask(async (d: Draft) => {
-    const res = await fetch("/drafts", { method: "POST", body: JSON.stringify(d) });
-    return res.json() as Promise<Draft>;
-  });
+  const save = useReactiveTask((d: Draft) => api.saveDraft(d)); // Effect<Draft, SaveError>
   return (
-    <button onClick={() => save.run(draft)} disabled={save.isPending}>
-      {save.isPending ? "Saving…" : save.error ? "Retry" : "Save"}
+    <button onClick={() => save.run(draft)} disabled={save.isRunning}>
+      {save.isRunning ? "Saving…" : save.status === "error" ? "Retry" : "Save"}
     </button>
   );
 });
 ```
 
-Task identity is stable across renders (safe to pass to children); the `asyncFn` closure refreshes per render via a ref so closed-over values stay current.
+Task identity is stable across renders (safe to pass to children); the `effectFn` closure refreshes per render via a ref so closed-over values stay current.
 
 Outside React:
 
 ```ts
 import { reactiveTask } from "@supergrain/husk";
 
-const saveDraft = reactiveTask(async (d: Draft) => {
-  const res = await fetch("/drafts", { method: "POST", body: JSON.stringify(d) });
-  return res.json() as Promise<Draft>;
-});
+const saveDraft = reactiveTask((d: Draft) => api.saveDraft(d));
 
-await saveDraft.run(myDraft);
-saveDraft.data; // Draft | null
+const exit = await saveDraft.run(myDraft); // Exit<Draft, SaveError>
+if (saveDraft.status === "success") saveDraft.value; // Draft
 ```
 
 ## `modifier(fn)` + `useModifier(m, ...args)`

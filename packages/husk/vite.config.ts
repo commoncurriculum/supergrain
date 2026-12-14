@@ -29,6 +29,7 @@ export default defineConfig({
         "@supergrain/kernel/internal",
         "@supergrain/kernel/react",
         "alien-signals",
+        "effect",
       ],
       output: [
         {

@@ -1,7 +1,7 @@
 import { effect, signal } from "@supergrain/kernel";
 import { describe, it, expect, vi } from "vitest";
 
-import { dispose, reactivePromise, reactiveTask } from "../../src";
+import { reactivePromise } from "../../src";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -176,152 +176,7 @@ describe("reactivePromise", () => {
   });
 });
 
-describe("reactiveTask", () => {
-  it("transitions on run()", async () => {
-    const task = reactiveTask(async (x: number) => x * 2);
-
-    expect(task.isPending).toBe(false);
-    expect(task.isReady).toBe(false);
-
-    const p = task.run(5);
-    expect(task.isPending).toBe(true);
-
-    const v = await p;
-    expect(v).toBe(10);
-    expect(task.data).toBe(10);
-    expect(task.isResolved).toBe(true);
-    expect(task.isPending).toBe(false);
-    expect(task.isReady).toBe(true);
-  });
-
-  it("does not auto-run", async () => {
-    const fn = vi.fn(async () => "nope");
-    reactiveTask(fn);
-    await Promise.resolve();
-    expect(fn).not.toHaveBeenCalled();
-  });
-
-  it("discards a stale run when a newer run starts", async () => {
-    const d1 = deferred<string>();
-    const d2 = deferred<string>();
-    const results = [d1, d2];
-    let call = 0;
-
-    const task = reactiveTask(async () => results[call++]!.promise);
-
-    const p1 = task.run();
-    const p2 = task.run();
-
-    d1.resolve("stale");
-    await p1;
-    // value should not be "stale" — the second run is current
-    expect(task.data).toBe(null);
-
-    d2.resolve("fresh");
-    await p2;
-    expect(task.data).toBe("fresh");
-  });
-
-  it("discards a stale rejection when a newer run starts", async () => {
-    const d1 = deferred<string>();
-    const d2 = deferred<string>();
-    const results = [d1, d2];
-    let call = 0;
-
-    const task = reactiveTask(async () => results[call++]!.promise);
-
-    const p1 = task.run();
-    const p2 = task.run();
-
-    d1.reject(new Error("stale"));
-    await p1.catch(() => {});
-    expect(task.error).toBe(null);
-    expect(task.isRejected).toBe(false);
-    expect(task.isPending).toBe(true);
-
-    d2.resolve("fresh");
-    await p2;
-    expect(task.data).toBe("fresh");
-    expect(task.error).toBe(null);
-  });
-
-  it("records errors without clobbering a prior success", async () => {
-    const task = reactiveTask(async (mode: "ok" | "fail") => {
-      if (mode === "fail") throw new Error("no");
-      return "yes";
-    });
-
-    await task.run("ok");
-    expect(task.data).toBe("yes");
-    expect(task.isReady).toBe(true);
-
-    await task.run("fail").catch(() => {});
-    expect(task.isRejected).toBe(true);
-    expect(task.isResolved).toBe(false);
-    expect((task.error as Error).message).toBe("no");
-    expect(task.data).toBe("yes"); // preserved
-    expect(task.isReady).toBe(true); // sticky
-  });
-
-  it("clears error on next successful run", async () => {
-    const task = reactiveTask(async (mode: "ok" | "fail") => {
-      if (mode === "fail") throw new Error("bad");
-      return 1;
-    });
-    await task.run("fail").catch(() => {});
-    expect(task.error).toBeDefined();
-
-    await task.run("ok");
-    expect(task.error).toBe(null);
-    expect(task.isResolved).toBe(true);
-  });
-
-  it("handles a synchronous throw inside asyncFn by converting to a rejection", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const task = reactiveTask((_n: number): Promise<number> => {
-      throw new Error("sync-boom");
-    });
-
-    await expect(task.run(1)).rejects.toThrow("sync-boom");
-    expect(task.isRejected).toBe(true);
-    expect((task.error as Error).message).toBe("sync-boom");
-  });
-
-  it("dispose prevents late completions from mutating task state", async () => {
-    const d = deferred<string>();
-    const task = reactiveTask(async () => d.promise);
-
-    const pending = task.run();
-    expect(task.isPending).toBe(true);
-
-    dispose(task);
-    expect(task.isPending).toBe(false);
-
-    d.resolve("done");
-    await pending;
-
-    expect(task.data).toBe(null);
-    expect(task.error).toBe(null);
-    expect(task.isReady).toBe(false);
-    expect(task.isResolved).toBe(false);
-    expect(task.isRejected).toBe(false);
-    expect(task.isSettled).toBe(false);
-  });
-
-  it("run() after dispose rejects without mutating state", async () => {
-    const task = reactiveTask(async () => "value");
-    dispose(task);
-
-    await expect(task.run()).rejects.toThrow("reactiveTask has been disposed");
-    expect(task.data).toBe(null);
-    expect(task.error).toBe(null);
-    expect(task.isPending).toBe(false);
-    expect(task.isRejected).toBe(false);
-    expect(task.isSettled).toBe(false);
-  });
-});
-
-describe("using — reactivePromise / reactiveTask are Disposable", () => {
+describe("using — reactivePromise is Disposable", () => {
   it("`using` aborts an in-flight reactivePromise at the end of the block", () => {
     let abortSignal: AbortSignal | undefined;
 
@@ -352,30 +207,12 @@ describe("using — reactivePromise / reactiveTask are Disposable", () => {
     await expect(loadProfile()).rejects.toThrow("user failed");
     expect(postsSignal?.aborted).toBe(true);
   });
-
-  it("`using` disposes a reactiveTask at the end of the block", async () => {
-    const d = deferred<string>();
-    let pending: Promise<string> | undefined;
-    let escaped: { readonly isPending: boolean; readonly data: string | null } | undefined;
-
-    {
-      using task = reactiveTask(async () => d.promise);
-      pending = task.run();
-      escaped = task;
-      expect(task.isPending).toBe(true);
-    }
-    expect(escaped.isPending).toBe(false);
-
-    d.resolve("done");
-    await pending;
-    expect(escaped.data).toBe(null);
-  });
 });
 
 // =============================================================================
 // Reactive bindings — the consumer side
 //
-// `rp.isPending`, `rp.data`, `rp.error` (and the `reactiveTask` equivalents)
+// `rp.isPending`, `rp.data`, `rp.error` (and the task equivalents)
 // are the values UI code subscribes to. The previous tests verified that the
 // values are *correct* at given moments, but not that effects actually fire
 // when those values transition. These tests pin the reactivity contract that
@@ -434,28 +271,6 @@ describe("reactivePromise — reactive bindings", () => {
     d2.resolve("ok");
     await rp.promise;
     expect(history.at(-1)).toBeUndefined();
-  });
-});
-
-describe("reactiveTask — reactive bindings", () => {
-  it("an effect tracking isPending fires on run() and again on settle", async () => {
-    const d = deferred<number>();
-    const task = reactiveTask(async () => d.promise);
-
-    const history: Array<boolean> = [];
-    effect(() => {
-      history.push(task.isPending);
-    });
-
-    expect(history).toEqual([false]);
-
-    const pending = task.run();
-    expect(history.at(-1)).toBe(true);
-
-    d.resolve(7);
-    await pending;
-    expect(history.at(-1)).toBe(false);
-    expect(task.data).toBe(7);
   });
 });
 

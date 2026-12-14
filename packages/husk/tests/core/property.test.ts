@@ -2,156 +2,114 @@
 // property.test.ts
 // =============================================================================
 //
-// Property-based tests for `reactiveTask` lifecycle invariants. Generators
-// produce arbitrary sequences of run / dispose calls that resolve with random
-// values or reject with random errors; assertions pin the envelope contract
-// regardless of the order of operations.
+// Property-based tests for `reactiveTask` lifecycle invariants:
 //
-// These cover invariants the example-driven tests can't easily express:
-//
-//   - run() resolves with exactly the value the asyncFn returned (when no
-//     newer run has superseded it).
-//   - The latest-run wins: if run() is called twice, the envelope reflects
-//     the SECOND call's outcome regardless of which promise resolves first.
-//   - Dispose is terminal: any run() after dispose rejects, never mutates
-//     the envelope.
+//   - run() resolves with the Exit of exactly what the effect produced.
+//   - The latest run wins: the outcome is the SECOND run's, whichever
+//     finishes first, because starting it interrupts the first.
+//   - Dispose is terminal: a run() after dispose never runs or mutates state.
 // =============================================================================
 import { dispose, reactiveTask } from "@supergrain/husk";
+import { Data, Deferred, Effect, Exit } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
+class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
 
 const valueArbitrary = fc.integer({ min: -1000, max: 1000 });
 const errorMessageArbitrary = fc.string({ minLength: 1, maxLength: 20 });
 
 describe("reactiveTask — lifecycle invariants", () => {
-  it("run().then(...) resolves with exactly the asyncFn return value", async () => {
+  it("run() resolves with a success Exit of exactly the effect's value", async () => {
     await fc.assert(
       fc.asyncProperty(valueArbitrary, async (value) => {
-        const task = reactiveTask(async () => value);
-        const result = await task.run();
-        expect(result).toBe(value);
-        expect(task.data).toBe(value);
-        expect(task.isResolved).toBe(true);
-        expect(task.isRejected).toBe(false);
-        expect(task.isSettled).toBe(true);
-        expect(task.isReady).toBe(true);
-        expect(task.isPending).toBe(false);
-        expect(task.error).toBe(null);
+        const task = reactiveTask(() => Effect.succeed(value));
+        expect(await task.run()).toEqual(Exit.succeed(value));
+        expect(task.status).toBe("success");
+        expect(task.value).toBe(value);
+        expect(task.error).toBeUndefined();
+        expect(task.isRunning).toBe(false);
         dispose(task);
       }),
       { numRuns: 50 },
     );
   });
 
-  it("run().catch(...) rejects with the asyncFn-thrown error", async () => {
+  it("run() resolves with a failure Exit of exactly the effect's error", async () => {
     await fc.assert(
       fc.asyncProperty(errorMessageArbitrary, async (message) => {
-        const err = new Error(message);
-        const task = reactiveTask(async () => {
-          throw err;
-        });
-        await expect(task.run()).rejects.toBe(err);
-        expect(task.error).toBe(err);
-        expect(task.isRejected).toBe(true);
-        expect(task.isResolved).toBe(false);
-        expect(task.isSettled).toBe(true);
-        expect(task.isPending).toBe(false);
-        expect(task.data).toBe(null);
+        const error = new Refused({ message });
+        const task = reactiveTask(() => Effect.fail(error));
+        expect(await task.run()).toEqual(Exit.fail(error));
+        expect(task.status).toBe("error");
+        expect(task.error).toBe(error);
+        expect(task.value).toBeUndefined();
+        expect(task.isRunning).toBe(false);
         dispose(task);
       }),
       { numRuns: 50 },
     );
   });
 
-  it("envelope reflects the latest run when an in-flight run is superseded", async () => {
+  it("the outcome is the latest run's when an in-flight run is superseded", async () => {
     await fc.assert(
       fc.asyncProperty(valueArbitrary, valueArbitrary, async (firstValue, secondValue) => {
-        // Two pending values keyed to call index. The second call fires
-        // BEFORE the first resolves — its outcome must win.
-        const deferreds: Array<{ resolve: (v: number) => void; promise: Promise<number> }> = [];
-        const task = reactiveTask(async (): Promise<number> => {
-          let resolve!: (v: number) => void;
-          const promise = new Promise<number>((r) => {
-            resolve = r;
-          });
-          deferreds.push({ resolve, promise });
-          return promise;
-        });
+        const gates = [
+          Effect.runSync(Deferred.make<number>()),
+          Effect.runSync(Deferred.make<number>()),
+        ];
+        let call = 0;
+        const task = reactiveTask(() => Deferred.await(gates[call++]!));
 
         const first = task.run();
         const second = task.run();
-
-        // Resolve out of order: second first, then first. The first
-        // resolution is from a stale generation and must be ignored.
-        deferreds[1]!.resolve(secondValue);
+        Effect.runSync(Deferred.succeed(gates[1]!, secondValue));
         await second;
-        deferreds[0]!.resolve(firstValue);
-        await first;
+        Effect.runSync(Deferred.succeed(gates[0]!, firstValue));
+        expect(Exit.isInterrupted(await first)).toBe(true);
 
-        expect(task.data).toBe(secondValue);
-        expect(task.isResolved).toBe(true);
+        expect(task.value).toBe(secondValue);
+        expect(task.status).toBe("success");
         dispose(task);
       }),
       { numRuns: 30 },
     );
   });
 
-  it("post-dispose run() rejects and does not mutate the envelope", async () => {
+  it("post-dispose run() does not mutate the state", async () => {
     await fc.assert(
       fc.asyncProperty(valueArbitrary, async (value) => {
-        const task = reactiveTask(async () => value);
+        const task = reactiveTask(() => Effect.succeed(value));
         dispose(task);
-
-        // Read envelope BEFORE the post-dispose run; it must equal the
-        // post-run snapshot.
-        const before = {
-          data: task.data,
+        const snapshot = () => ({
+          status: task.status,
+          value: task.value,
           error: task.error,
-          isPending: task.isPending,
-          isResolved: task.isResolved,
-          isRejected: task.isRejected,
-          isSettled: task.isSettled,
-          isReady: task.isReady,
-        };
-
-        await expect(task.run()).rejects.toThrow(/disposed/i);
-
-        const after = {
-          data: task.data,
-          error: task.error,
-          isPending: task.isPending,
-          isResolved: task.isResolved,
-          isRejected: task.isRejected,
-          isSettled: task.isSettled,
-          isReady: task.isReady,
-        };
-
-        expect(after).toEqual(before);
+          isRunning: task.isRunning,
+        });
+        const before = snapshot();
+        expect(Exit.isFailure(await task.run())).toBe(true);
+        expect(snapshot()).toEqual(before);
       }),
       { numRuns: 30 },
     );
   });
 
-  it("isPending is true exactly while a run is in flight", async () => {
+  it("isRunning is true exactly while a run is in flight", async () => {
     await fc.assert(
       fc.asyncProperty(valueArbitrary, async (value) => {
-        let resolveInner!: (v: number) => void;
-        const task = reactiveTask(
-          async (): Promise<number> =>
-            new Promise<number>((r) => {
-              resolveInner = r;
-            }),
-        );
+        const gate = Effect.runSync(Deferred.make<number>());
+        const task = reactiveTask(() => Deferred.await(gate));
 
-        expect(task.isPending).toBe(false);
-        const pending = task.run();
-        expect(task.isPending).toBe(true);
+        expect(task.isRunning).toBe(false);
+        const run = task.run();
+        expect(task.isRunning).toBe(true);
 
-        resolveInner(value);
-        await pending;
+        Effect.runSync(Deferred.succeed(gate, value));
+        await run;
 
-        expect(task.isPending).toBe(false);
-        expect(task.data).toBe(value);
+        expect(task.isRunning).toBe(false);
+        expect(task.value).toBe(value);
         dispose(task);
       }),
       { numRuns: 30 },

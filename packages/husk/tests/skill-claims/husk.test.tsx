@@ -12,6 +12,7 @@ import {
 import { createReactive } from "@supergrain/kernel";
 import { tracked, useReactive } from "@supergrain/kernel/react";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 /** Let microtasks + any pending effect reruns settle. */
@@ -77,10 +78,12 @@ describe('SKILL: "useReactiveTask is unaffected" by the props trap', () => {
     const seen: string[] = [];
 
     const Panel = tracked(({ projectId }: { projectId: string }) => {
-      const save = useReactiveTask(async () => {
-        seen.push(projectId); // prop read inside the task body
-        return projectId;
-      });
+      const save = useReactiveTask(() =>
+        Effect.sync(() => {
+          seen.push(projectId); // prop read inside the task body
+          return projectId;
+        }),
+      );
       return (
         <button data-testid="go" onClick={() => void save.run()}>
           save
@@ -162,15 +165,17 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     let handle: unknown;
     const C = tracked(() => {
-      const save = useReactiveTask(async (n: number) => {
-        ran++;
-        return n * 2;
-      });
+      const save = useReactiveTask((n: number) =>
+        Effect.sync(() => {
+          ran++;
+          return n * 2;
+        }),
+      );
       handle = save;
       return (
         <>
-          <div data-testid="pending">{String(save.isPending)}</div>
-          <div data-testid="data">{save.data ?? "none"}</div>
+          <div data-testid="running">{String(save.isRunning)}</div>
+          <div data-testid="data">{save.value ?? "none"}</div>
           <button data-testid="go" onClick={() => void save.run(21)}>
             go
           </button>
@@ -190,7 +195,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     // Documented envelope fields exist; refetch does not.
     const h = handle as Record<string, unknown>;
-    for (const f of ["data", "error", "isPending", "isReady", "run"]) {
+    for (const f of ["status", "value", "error", "isRunning", "run"]) {
       expect(f in h).toBe(true);
     }
     expect(h["refetch"]).toBeUndefined();
