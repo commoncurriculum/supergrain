@@ -1275,6 +1275,22 @@ describe("page state already in the store", () => {
     b.destroy();
   });
 
+  it("clearing the store's memory clears the query like a document handle", async () => {
+    const store = makeStore();
+    const { adapter, fetch } = makeAdapter();
+    fetch.mockReturnValueOnce(
+      Effect.succeed({ data: { results: [ref("p1", 0)] }, meta: { nextOffset: 1 } }),
+    );
+    const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
+    await q.refetch();
+
+    store.clearMemory();
+
+    expect(q.value).toBeUndefined();
+    expect(q.status).toBe("pending");
+    q.destroy();
+  });
+
   it("a destroyed query stops following the slot", () => {
     const store = makeStore();
     const { adapter } = makeAdapter();

@@ -115,14 +115,18 @@ export function createQuery<
   }
 
   // Page state already in the store (a remount, a seeded store, another handle
-  // on the same (type, id), a socket insert) reaches this handle too. Created
+  // on the same (type, id), a socket insert) and a clearMemory reach this handle too. Created
   // untracked so a query made during a render outlives that render's effect.
   const stopMirror = untracked(() =>
     effect(() => {
       const slot = readSlot();
-      if (slot !== undefined && slot !== unwrap(handle).value) {
-        batch(() => applyEvent(handle, HandleEvent.insert(slot, "replace")));
-      }
+      if (slot === unwrap(handle).value) return;
+      batch(() =>
+        applyEvent(
+          handle,
+          slot === undefined ? HandleEvent.reset() : HandleEvent.insert(slot, "replace"),
+        ),
+      );
     }),
   );
 
