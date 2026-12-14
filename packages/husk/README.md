@@ -171,9 +171,9 @@ opts.enabled = false; // listener detaches
 
 Imperative. No auto-tracking. Takes a function that returns an [Effect](https://effect.website) (`effect` is a peer dependency) and has the shape of a `@supergrain/silo` handle:
 
-- `status`: `"idle"` until the first `run()`, `"pending"` through that first run, then `"success"` or `"error"` from the latest run that settled. A re-run keeps the previous outcome until it settles.
-- `value` on success, `error` (the Effect's typed `E`) on error. Narrowing on `status` types them.
-- `isRunning`: a run is in flight.
+- `status`: `"pending"` until a run settles (including before the first `run()`), `"success"` once a run has succeeded, `"error"` when none has and the latest settled run failed. As with a silo handle, a later failure keeps `"success"` and the last `value`, and sets `error`.
+- `value` is the latest success; `error` (the Effect's typed `E`) is the latest settled run's failure, cleared by a success. Narrowing on `status` types them.
+- `isFetching`: a run is in flight.
 - `run(...args)` resolves with the run's `Exit`; it never rejects.
 
 A new run interrupts the one in flight, and disposing (or unmounting) interrupts it too. A defect (a die or a throw) leaves the outcome as it was and goes to `reportError`.
@@ -187,8 +187,8 @@ import { useReactiveTask } from "@supergrain/husk/react";
 const SaveButton = tracked(({ draft }: { draft: Draft }) => {
   const save = useReactiveTask((d: Draft) => api.saveDraft(d)); // Effect<Draft, SaveError>
   return (
-    <button onClick={() => save.run(draft)} disabled={save.isRunning}>
-      {save.isRunning ? "Saving…" : save.status === "error" ? "Retry" : "Save"}
+    <button onClick={() => save.run(draft)} disabled={save.isFetching}>
+      {save.isFetching ? "Saving…" : save.error ? "Retry" : "Save"}
     </button>
   );
 });

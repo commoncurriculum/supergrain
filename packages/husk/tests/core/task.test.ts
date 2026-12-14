@@ -9,22 +9,22 @@ class Refused extends Data.TaggedError("Refused")<{ readonly reason: string }> {
 const gate = <A>() => Effect.runSync(Deferred.make<A, Refused>());
 
 describe("reactiveTask", () => {
-  it("is idle until run, pending through its first run, then success with the value", async () => {
+  it("is pending, not fetching, until run; fetching through its run; then success with the value", async () => {
     const d = gate<number>();
     const task = reactiveTask((x: number) => Effect.map(Deferred.await(d), (y) => x * y));
-    expect(task.status).toBe("idle");
-    expect(task.isRunning).toBe(false);
+    expect(task.status).toBe("pending");
+    expect(task.isFetching).toBe(false);
 
     const run = task.run(5);
     expect(task.status).toBe("pending");
-    expect(task.isRunning).toBe(true);
+    expect(task.isFetching).toBe(true);
 
     Effect.runSync(Deferred.succeed(d, 2));
     expect(await run).toEqual(Exit.succeed(10));
     expect(task.status).toBe("success");
     expect(task.value).toBe(10);
     expect(task.error).toBeUndefined();
-    expect(task.isRunning).toBe(false);
+    expect(task.isFetching).toBe(false);
   });
 
   it("types the outcome: narrowing on status gives the value or the typed error", () => {
@@ -53,18 +53,27 @@ describe("reactiveTask", () => {
     expect(task.value).toBeUndefined();
   });
 
-  it("each settled run replaces the outcome", async () => {
+  it("a failed re-run keeps the last value and sets the error; a success clears it", async () => {
     const task = reactiveTask((mode: "ok" | "fail") =>
       mode === "ok" ? Effect.succeed("yes") : Effect.fail(new Refused({ reason: "no" })),
     );
     await task.run("ok");
     expect(task.value).toBe("yes");
     await task.run("fail");
-    expect(task.status).toBe("error");
-    expect(task.value).toBeUndefined();
+    expect(task.status).toBe("success");
+    expect(task.value).toBe("yes");
+    expect(task.error).toEqual(new Refused({ reason: "no" }));
     await task.run("ok");
     expect(task.status).toBe("success");
     expect(task.error).toBeUndefined();
+  });
+
+  it("a failed run after a failure stays error with the latest error", async () => {
+    const task = reactiveTask((reason: string) => Effect.fail(new Refused({ reason })));
+    await task.run("first");
+    await task.run("second");
+    expect(task.status).toBe("error");
+    expect(task.error).toEqual(new Refused({ reason: "second" }));
   });
 
   it("a re-run keeps the previous outcome until it settles", async () => {
@@ -76,7 +85,7 @@ describe("reactiveTask", () => {
     const second = task.run(false);
     expect(task.status).toBe("success");
     expect(task.value).toBe("first");
-    expect(task.isRunning).toBe(true);
+    expect(task.isFetching).toBe(true);
     Effect.runSync(Deferred.succeed(d, "second"));
     await second;
     expect(task.value).toBe("second");
@@ -96,7 +105,7 @@ describe("reactiveTask", () => {
     expect(Exit.isInterrupted(firstExit)).toBe(true);
     expect(interrupted).toHaveBeenCalledOnce();
     expect(task.status).toBe("pending");
-    expect(task.isRunning).toBe(true);
+    expect(task.isFetching).toBe(true);
 
     Effect.runSync(Deferred.succeed(d, "fresh"));
     await second;
@@ -119,13 +128,13 @@ describe("reactiveTask", () => {
 
     const firstExit = await task.run(1);
     expect(Exit.isInterrupted(firstExit)).toBe(true);
-    expect(task.isRunning).toBe(true);
+    expect(task.isFetching).toBe(true);
 
     Effect.runSync(Deferred.succeed(d, "latest"));
     await second;
     expect(task.status).toBe("success");
     expect(task.value).toBe("latest");
-    expect(task.isRunning).toBe(false);
+    expect(task.isFetching).toBe(false);
   });
 
   it("a defect leaves the outcome, reports the error, and resolves a die Exit", async () => {
@@ -135,8 +144,8 @@ describe("reactiveTask", () => {
     const task = reactiveTask((): Effect.Effect<number> => Effect.die(boom));
     const exit = await task.run();
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(boom);
-    expect(task.status).toBe("idle");
-    expect(task.isRunning).toBe(false);
+    expect(task.status).toBe("pending");
+    expect(task.isFetching).toBe(false);
     expect(reportError).toHaveBeenCalledWith(boom);
     vi.unstubAllGlobals();
   });
@@ -173,12 +182,12 @@ describe("reactiveTask", () => {
     const first = task.run(1);
     await task.run(2);
     await first;
-    expect(task.isRunning).toBe(true);
+    expect(task.isFetching).toBe(true);
 
     Effect.runSync(Deferred.succeed(d, "latest"));
     await third;
     expect(task.value).toBe("latest");
-    expect(task.isRunning).toBe(false);
+    expect(task.isFetching).toBe(false);
   });
 
   it("a defect alongside a typed failure is still reported", async () => {
@@ -226,8 +235,8 @@ describe("reactiveTask", () => {
     );
     const run = task.run();
     dispose(task);
-    expect(task.isRunning).toBe(false);
-    expect(task.status).toBe("idle");
+    expect(task.isFetching).toBe(false);
+    expect(task.status).toBe("pending");
     expect(Exit.isInterrupted(await run)).toBe(true);
     expect(interrupted).toHaveBeenCalledOnce();
   });
@@ -247,19 +256,19 @@ describe("reactiveTask", () => {
     const exit = await task.run();
     expect(Exit.isFailure(exit) && (Cause.squash(exit.cause) as Error).message).toMatch(/disposed/);
     expect(fn).not.toHaveBeenCalled();
-    expect(task.status).toBe("idle");
+    expect(task.status).toBe("pending");
   });
 
   it("`using` disposes the task at the end of the block", async () => {
-    let escaped: { readonly isRunning: boolean } | undefined;
+    let escaped: { readonly isFetching: boolean } | undefined;
     let run: Promise<Exit.Exit<never>> | undefined;
     {
       using task = reactiveTask(() => Effect.never);
       run = task.run();
       escaped = task;
-      expect(task.isRunning).toBe(true);
+      expect(task.isFetching).toBe(true);
     }
-    expect(escaped.isRunning).toBe(false);
+    expect(escaped.isFetching).toBe(false);
     expect(Exit.isInterrupted(await run)).toBe(true);
   });
 
@@ -275,10 +284,9 @@ describe("reactiveTask", () => {
     await task.run(false);
     await task.run(true);
     expect(seen).toEqual([
-      ["idle", undefined, undefined],
       ["pending", undefined, undefined],
       ["success", 1, undefined],
-      ["error", undefined, new Refused({ reason: "no" })],
+      ["success", 1, new Refused({ reason: "no" })],
       ["success", 1, undefined],
     ]);
   });
@@ -301,6 +309,6 @@ describe("reactiveTask", () => {
       seen.push(task.status);
     });
     await task.run();
-    expect(seen).toEqual(["idle", "pending", "success"]);
+    expect(seen).toEqual(["pending", "success"]);
   });
 });

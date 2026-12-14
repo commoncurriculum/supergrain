@@ -15,7 +15,7 @@ describe("useReactiveTask()", () => {
       const task = useReactiveTask((n: number) => Effect.succeed(n * 2));
       return (
         <div>
-          <span data-testid="running">{String(task.isRunning)}</span>
+          <span data-testid="running">{String(task.isFetching)}</span>
           <span data-testid="value">{task.status === "success" ? task.value : task.status}</span>
           <button data-testid="run" onClick={() => void task.run(5)} />
         </div>
@@ -24,7 +24,7 @@ describe("useReactiveTask()", () => {
 
     render(<Component />);
     expect(screen.getByTestId("running").textContent).toBe("false");
-    expect(screen.getByTestId("value").textContent).toBe("idle");
+    expect(screen.getByTestId("value").textContent).toBe("pending");
 
     await act(async () => {
       screen.getByTestId("run").click();
@@ -84,11 +84,11 @@ describe("useReactiveTask()", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(mountedTask.isRunning).toBe(false);
+    expect(mountedTask.isFetching).toBe(false);
     expect(Exit.isInterrupted(await run)).toBe(true);
 
     Effect.runSync(Deferred.succeed(gate, 7));
-    expect(mountedTask.status).toBe("idle");
+    expect(mountedTask.status).toBe("pending");
     expect(mountedTask.value).toBeUndefined();
   });
 

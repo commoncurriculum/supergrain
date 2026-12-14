@@ -4,26 +4,28 @@ import { Cause, Effect, Exit, Fiber, Option } from "effect";
 import { registerDisposer, withUntracked } from "./resource";
 
 /**
- * `idle` until the first `run()`, `pending` while that first run is in
- * flight, then the outcome of the latest run that settled. A re-run keeps the
- * previous outcome until it settles; `isRunning` says one is in flight.
+ * Same fields and lifecycle as a `@supergrain/silo` handle:
+ * - `success` — a run has succeeded; `value` is the latest success, kept when
+ *   a later run fails (that run's failure is in `error`).
+ * - `error`   — no run has succeeded and the latest settled run failed.
+ * - `pending` — no run has settled yet (including before the first `run()`).
+ *
+ * `isFetching` says a run is in flight.
  */
-export type TaskStatus = "idle" | "pending" | "success" | "error";
+export type TaskStatus = "pending" | "success" | "error";
 
 export type TaskOutcome<A, E> =
-  | { readonly status: "idle"; readonly value: undefined; readonly error: undefined }
   | { readonly status: "pending"; readonly value: undefined; readonly error: undefined }
-  | { readonly status: "success"; readonly value: A; readonly error: undefined }
+  | { readonly status: "success"; readonly value: A; readonly error: E | undefined }
   | { readonly status: "error"; readonly value: undefined; readonly error: E };
 
 /**
- * Imperative Effect command, shaped like a `@supergrain/silo` handle:
- * `status`, `value`, a typed `error`. Call `run(...)` to start it; a new run
+ * Imperative Effect command. Call `run(...)` to start it; a new run
  * interrupts the one in flight, and disposing interrupts it too. `run`
  * resolves with the run's `Exit`, never rejects.
  */
 export type ReactiveTask<Args extends unknown[], A, E> = TaskOutcome<A, E> & {
-  readonly isRunning: boolean;
+  readonly isFetching: boolean;
   run(...args: Args): Promise<Exit.Exit<A, E>>;
 };
 
@@ -31,7 +33,7 @@ interface TaskState<Args extends unknown[], A, E> {
   status: TaskStatus;
   value: A | undefined;
   error: E | undefined;
-  isRunning: boolean;
+  isFetching: boolean;
   run: (...args: Args) => Promise<Exit.Exit<A, E>>;
 }
 
@@ -40,8 +42,8 @@ interface TaskState<Args extends unknown[], A, E> {
  * ```ts
  * const save = reactiveTask((id: string, name: string) => renameUser(id, name));
  *
- * <button onClick={() => save.run(id, name)} disabled={save.isRunning}>Save</button>
- * {save.status === "error" && <FieldErrors error={save.error} />}
+ * <button onClick={() => save.run(id, name)} disabled={save.isFetching}>Save</button>
+ * {save.error && <FieldErrors error={save.error} />}
  * ```
  */
 export function reactiveTask<Args extends unknown[], A, E>(
@@ -60,26 +62,23 @@ export function reactiveTask<Args extends unknown[], A, E>(
     current = undefined;
     const failure = Exit.isFailure(exit) ? Cause.failureOption(exit.cause) : Option.none();
     batch(() => {
-      state.isRunning = false;
+      state.isFetching = false;
       if (Exit.isSuccess(exit)) {
         state.status = "success";
         state.value = exit.value;
         state.error = undefined;
       } else if (Option.isSome(failure)) {
-        state.status = "error";
-        state.value = undefined;
         state.error = failure.value;
-      } else if (state.status === "pending") {
-        state.status = "idle";
+        if (state.status !== "success") state.status = "error";
       }
     });
   };
 
   const state = createReactive<TaskState<Args, A, E>>({
-    status: "idle",
+    status: "pending",
     value: undefined,
     error: undefined,
-    isRunning: false,
+    isFetching: false,
     run: (...args: Args) =>
       withUntracked(() => {
         if (disposed) {
@@ -95,10 +94,7 @@ export function reactiveTask<Args extends unknown[], A, E>(
         const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
         owner.fiber = fiber;
         if (current === owner) {
-          batch(() => {
-            state.isRunning = true;
-            if (state.status === "idle") state.status = "pending";
-          });
+          state.isFetching = true;
         } else {
           Effect.runFork(Fiber.interrupt(fiber));
         }
@@ -113,10 +109,7 @@ export function reactiveTask<Args extends unknown[], A, E>(
     disposed = true;
     const fiber = current?.fiber;
     current = undefined;
-    batch(() => {
-      state.isRunning = false;
-      if (state.status === "pending") state.status = "idle";
-    });
+    state.isFetching = false;
     if (fiber) Effect.runFork(Fiber.interrupt(fiber));
   }) as unknown as ReactiveTask<Args, A, E> & SymbolDisposable;
 }

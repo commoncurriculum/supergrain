@@ -17,7 +17,7 @@ import { reactiveTask, type ReactiveTask } from "../task";
  * const EditForm = tracked(({ id }: { id: string }) => {
  *   const save = useReactiveTask((name: string) => renameUser(id, name));
  *   return (
- *     <button onClick={() => save.run(draftName)} disabled={save.isRunning}>
+ *     <button onClick={() => save.run(draftName)} disabled={save.isFetching}>
  *       Save
  *     </button>
  *   );

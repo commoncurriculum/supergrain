@@ -174,7 +174,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
       handle = save;
       return (
         <>
-          <div data-testid="running">{String(save.isRunning)}</div>
+          <div data-testid="running">{String(save.isFetching)}</div>
           <div data-testid="data">{save.value ?? "none"}</div>
           <button data-testid="go" onClick={() => void save.run(21)}>
             go
@@ -195,7 +195,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     // Documented envelope fields exist; refetch does not.
     const h = handle as Record<string, unknown>;
-    for (const f of ["status", "value", "error", "isRunning", "run"]) {
+    for (const f of ["status", "value", "error", "isFetching", "run"]) {
       expect(f in h).toBe(true);
     }
     expect(h["refetch"]).toBeUndefined();
