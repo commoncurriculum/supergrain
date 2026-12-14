@@ -170,6 +170,37 @@ describe("reactiveTask", () => {
     expect(Exit.isInterrupted(await run)).toBe(true);
   });
 
+  it("an effect never sees status disagree with value and error", async () => {
+    const task = reactiveTask((ok: boolean) =>
+      ok ? Effect.succeed(1) : Effect.fail(new Refused({ reason: "no" })),
+    );
+    const seen: Array<[string, unknown, unknown]> = [];
+    effect(() => {
+      seen.push([task.status, task.value, task.error]);
+    });
+    await task.run(true);
+    await task.run(false);
+    await task.run(true);
+    expect(seen).toEqual([
+      ["idle", undefined, undefined],
+      ["pending", undefined, undefined],
+      ["success", 1, undefined],
+      ["error", undefined, new Refused({ reason: "no" })],
+      ["success", 1, undefined],
+    ]);
+  });
+
+  it("run() inside an effect does not subscribe that effect to the task", async () => {
+    const fn = vi.fn(() => Effect.succeed(1));
+    const task = reactiveTask(fn);
+    effect(() => {
+      void task.run();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fn).toHaveBeenCalledOnce();
+    expect(task.status).toBe("success");
+  });
+
   it("an effect tracking status sees each transition", async () => {
     const task = reactiveTask(() => Effect.succeed(1));
     const seen: Array<string> = [];

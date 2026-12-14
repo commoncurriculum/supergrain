@@ -58,7 +58,8 @@ export function registerDisposer<T extends object>(
 
 type SetupResult = void | (() => void) | Promise<void>;
 
-function withUntracked<R>(run: () => R): R {
+/** @internal */
+export function withUntracked<R>(run: () => R): R {
   const prev = getActiveSub();
   setActiveSub(undefined);
   try {

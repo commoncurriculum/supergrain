@@ -1,7 +1,7 @@
-import { createReactive, type SymbolDisposable } from "@supergrain/kernel";
+import { batch, createReactive, type SymbolDisposable } from "@supergrain/kernel";
 import { Cause, Effect, Exit, Fiber, Option } from "effect";
 
-import { registerDisposer } from "./resource";
+import { registerDisposer, withUntracked } from "./resource";
 
 /**
  * `idle` until the first `run()`, `pending` while that first run is in
@@ -53,22 +53,24 @@ export function reactiveTask<Args extends unknown[], A, E>(
   const settle = (fiber: Fiber.RuntimeFiber<A, E>, exit: Exit.Exit<A, E>) => {
     if (current !== fiber) return;
     current = undefined;
-    state.isRunning = false;
-    if (Exit.isSuccess(exit)) {
-      state.status = "success";
-      state.value = exit.value;
-      state.error = undefined;
-      return;
+    const failure = Exit.isFailure(exit) ? Cause.failureOption(exit.cause) : Option.none();
+    batch(() => {
+      state.isRunning = false;
+      if (Exit.isSuccess(exit)) {
+        state.status = "success";
+        state.value = exit.value;
+        state.error = undefined;
+      } else if (Option.isSome(failure)) {
+        state.status = "error";
+        state.value = undefined;
+        state.error = failure.value;
+      } else if (state.status === "pending") {
+        state.status = "idle";
+      }
+    });
+    if (Exit.isFailure(exit) && Option.isNone(failure) && !Cause.isInterruptedOnly(exit.cause)) {
+      globalThis.reportError?.(Cause.squash(exit.cause));
     }
-    const failure = Cause.failureOption(exit.cause);
-    if (Option.isSome(failure)) {
-      state.status = "error";
-      state.value = undefined;
-      state.error = failure.value;
-      return;
-    }
-    if (state.status === "pending") state.status = "idle";
-    if (!Cause.isInterruptedOnly(exit.cause)) globalThis.reportError?.(Cause.squash(exit.cause));
   };
 
   const state = createReactive<TaskState<Args, A, E>>({
@@ -76,30 +78,35 @@ export function reactiveTask<Args extends unknown[], A, E>(
     value: undefined,
     error: undefined,
     isRunning: false,
-    run: (...args: Args) => {
-      if (disposed) {
-        return Promise.resolve(
-          Exit.die(new Error("@supergrain/husk: reactiveTask has been disposed")),
-        );
-      }
-      if (current) Effect.runFork(Fiber.interrupt(current));
-      const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
-      current = fiber;
-      state.isRunning = true;
-      if (state.status === "idle") state.status = "pending";
-      return Effect.runPromise(Fiber.await(fiber)).then((exit) => {
-        settle(fiber, exit);
-        return exit;
-      });
-    },
+    run: (...args: Args) =>
+      withUntracked(() => {
+        if (disposed) {
+          return Promise.resolve(
+            Exit.die(new Error("@supergrain/husk: reactiveTask has been disposed")),
+          );
+        }
+        if (current) Effect.runFork(Fiber.interrupt(current));
+        const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
+        current = fiber;
+        batch(() => {
+          state.isRunning = true;
+          if (state.status === "idle") state.status = "pending";
+        });
+        return Effect.runPromise(Fiber.await(fiber)).then((exit) => {
+          settle(fiber, exit);
+          return exit;
+        });
+      }),
   }) as TaskState<Args, A, E>;
 
   return registerDisposer(state, () => {
     disposed = true;
     const fiber = current;
     current = undefined;
-    state.isRunning = false;
-    if (state.status === "pending") state.status = "idle";
+    batch(() => {
+      state.isRunning = false;
+      if (state.status === "pending") state.status = "idle";
+    });
     if (fiber) Effect.runFork(Fiber.interrupt(fiber));
   }) as unknown as ReactiveTask<Args, A, E> & SymbolDisposable;
 }
