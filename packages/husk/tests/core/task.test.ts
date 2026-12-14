@@ -116,6 +116,18 @@ describe("reactiveTask", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a defect after a success keeps the success", async () => {
+    vi.stubGlobal("reportError", vi.fn());
+    const task = reactiveTask((die: boolean) =>
+      die ? Effect.die(new Error("boom")) : Effect.succeed(1),
+    );
+    await task.run(false);
+    await task.run(true);
+    expect(task.status).toBe("success");
+    expect(task.value).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
   it("a throw inside the effect function is a defect", async () => {
     vi.stubGlobal("reportError", vi.fn());
     const task = reactiveTask((): Effect.Effect<number> => {
