@@ -1,7 +1,8 @@
+import { dispose } from "@supergrain/kernel";
 import { useDisposeOnUnmount } from "@supergrain/kernel/react";
 import { useMemo } from "react";
 
-import { dispose, resource, type ResourceContext, type ResourceFactory } from "../resource";
+import { resource, type ResourceContext, type ResourceFactory } from "../resource";
 
 type SetupResult = void | (() => void) | Promise<void>;
 

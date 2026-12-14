@@ -1,7 +1,8 @@
 import { batch, createReactive, type SymbolDisposable } from "@supergrain/kernel";
+import { makeDisposable } from "@supergrain/kernel/internal";
 import { Cause, Effect, Exit, Fiber, Option } from "effect";
 
-import { registerDisposer, withUntracked } from "./resource";
+import { withUntracked } from "./resource";
 
 /**
  * `status`, `value`, `error` and `isFetching` mean what they mean on a
@@ -106,7 +107,7 @@ export function reactiveTask<Args extends unknown[], A, E>(
       }),
   }) as TaskState<Args, A, E>;
 
-  return registerDisposer(state, () => {
+  return makeDisposable(state, () => {
     disposed = true;
     const fiber = current?.fiber;
     current = undefined;

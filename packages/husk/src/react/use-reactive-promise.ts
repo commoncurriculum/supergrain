@@ -1,8 +1,8 @@
+import { dispose } from "@supergrain/kernel";
 import { useDisposeOnUnmount } from "@supergrain/kernel/react";
 import { useMemo } from "react";
 
 import { reactivePromise, type ReactivePromise } from "../async";
-import { dispose } from "../resource";
 
 /**
  * Component-scoped `reactivePromise`. Reactive reads in `asyncFn`'s

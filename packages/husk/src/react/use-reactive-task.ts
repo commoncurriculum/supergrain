@@ -1,9 +1,9 @@
 import type { Effect } from "effect";
 
+import { dispose } from "@supergrain/kernel";
 import { useDisposeOnUnmount } from "@supergrain/kernel/react";
 import { useMemo, useRef } from "react";
 
-import { dispose } from "../resource";
 import { reactiveTask, type ReactiveTask } from "../task";
 
 /**

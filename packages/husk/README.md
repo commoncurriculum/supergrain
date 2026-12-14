@@ -247,7 +247,7 @@ Set `observerSettings.box = "border-box"` from anywhere — the modifier tears d
 
 ## `dispose(resource)`
 
-Free function that stops a resource permanently: aborts in-flight work, runs cleanups, halts the effect. Idempotent, safe on any object. In React, `useResource` / `useReactivePromise` dispose automatically on unmount.
+Stops a resource permanently: aborts in-flight work, runs cleanups, halts the effect. Idempotent, safe on any object. It is `@supergrain/kernel`'s `dispose`, re-exported, so the same call stops an `effect()`, a `createQuery` handle or an `ActivityTracker`. In React, `useResource` / `useReactivePromise` / `useReactiveTask` dispose automatically on unmount.
 
 ```ts
 import { reactivePromise, dispose } from "@supergrain/husk";

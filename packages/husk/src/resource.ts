@@ -37,25 +37,6 @@ export type ResourceFactory<Args, T extends object> = [Args] extends [void]
   ? () => T & SymbolDisposable
   : (argsFn: () => Args) => T & SymbolDisposable;
 
-const disposers = new WeakMap<object, () => void>();
-
-/**
- * Internal plumbing: register a teardown function for `target` that
- * `dispose(target)` will invoke, and make `target` `Disposable` so
- * `using` reaches the same teardown. Used by `husk` async primitives to
- * opt into the same dispose machinery as `resource()`. Not part of
- * husk's public API; deep-import only and may change without notice.
- *
- * @internal
- */
-export function registerDisposer<T extends object>(
-  target: T,
-  fn: () => void,
-): T & SymbolDisposable {
-  disposers.set(target, fn);
-  return makeDisposable(target, () => dispose(target));
-}
-
 type SetupResult = void | (() => void) | Promise<void>;
 
 /** @internal */
@@ -161,7 +142,7 @@ function runResource<Args, T extends object>(spec: RunSpec<Args, T>): T & Symbol
     }),
   );
 
-  return registerDisposer(state, () => {
+  return makeDisposable(state, () => {
     disposed = true;
     stopEffect();
     runCleanups();
@@ -237,20 +218,4 @@ export function defineResource<Args, T extends object>(
     });
   }
   return instantiate as ResourceFactory<Args, T>;
-}
-
-/**
- * Stop a resource permanently: aborts in-flight work, runs cleanups,
- * halts the reactive effect. Idempotent and safe on any object — no-op
- * if not a resource or already disposed. In React, `useResource`
- * disposes automatically on unmount.
- *
- * Resources are also `Disposable`: `using user = reactivePromise(...)`
- * calls this at the end of the enclosing block.
- */
-export function dispose(resource: object): void {
-  const fn = disposers.get(resource);
-  if (!fn) return;
-  disposers.delete(resource);
-  fn();
 }

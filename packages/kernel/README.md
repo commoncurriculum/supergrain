@@ -163,11 +163,15 @@ From `@supergrain/kernel`. Framework-agnostic primitives.
 
   > Runs `fn` immediately and re-runs it whenever its dependencies change. Returns a stop function that is also `Disposable`, so `using stop = effect(fn)` stops it at the end of the enclosing block. Use outside React; for components, prefer `useSignalEffect`.
 
+- `dispose(x)`
+
+  > Stops anything Supergrain hands back as `Disposable`: an `effect()` stop function, a `@supergrain/husk` resource, promise or task, a `@supergrain/queries` query, an `ActivityTracker`. The same as leaving a `using` block. Idempotent, and a no-op on anything that is not disposable.
+
 - `batch(fn)`
 
   > Coalesces signal writes inside `fn` into a single notification. Throws if `fn` returns a Promise (must be sync).
 
-> Side-effect primitives (`resource`, `defineResource`, `reactivePromise`, `reactiveTask`, `dispose`) and the `modifier` DOM helper live in [`@supergrain/husk`](../husk/README.md) — a thin layer built on top of this package.
+> Side-effect primitives (`resource`, `defineResource`, `reactivePromise`, `reactiveTask`) and the `modifier` DOM helper live in [`@supergrain/husk`](../husk/README.md) — a thin layer built on top of this package.
 
 ### React
 

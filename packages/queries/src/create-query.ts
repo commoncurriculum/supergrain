@@ -1,7 +1,7 @@
 import type { CreateQueryParams, Query, QueryEnvelope, QueryModel } from "./types";
 
 import { batch, createReactive, effect, unwrap } from "@supergrain/kernel";
-import { getActiveSub, setActiveSub } from "@supergrain/kernel/internal";
+import { getActiveSub, makeDisposable, setActiveSub } from "@supergrain/kernel/internal";
 import { type DocumentTypes, type SiloError } from "@supergrain/silo";
 import {
   applyEvent,
@@ -31,7 +31,7 @@ import {
  * `defaultRetry` bounded by `defaultDeadline` unless the store overrides
  * them) — disable retry with `Schedule.recurs(0)`.
  *
- * A fetch is **single-flight**: a new `refetch()` (or `destroy()`) interrupts
+ * A fetch is **single-flight**: a new `refetch()` (or `dispose(query)`) interrupts
  * any in-flight fetch — its adapter `signal` aborts — so overlapping requests
  * can't race to write the store. `fetchNextPage()` instead *waits* for an
  * in-flight fetch (superseding it would silently drop a fresher page 0 and
@@ -90,25 +90,17 @@ export function createQuery<
         // wait: the run we waited on may itself have been superseded. The
         // offset is read after the wait so it reflects what actually landed.
         while (flight.inFlight !== undefined) await flight.inFlight;
-        if (destroyed) return;
+        if (disposed) return;
         const next = readSlot()?.nextOffset ?? 0;
         return fetchPage(next);
       },
       refetch(): Promise<void> {
         return fetchPage(0);
       },
-      destroy(): void {
-        destroyed = true;
-        flight.controller?.abort();
-        flight.controller = undefined;
-        batch(() => applyEvent(handle, HandleEvent.aborted()));
-        stopMirror();
-        unsub?.();
-      },
     }),
   ) as InternalHandle;
   const flight: Flight = { handle };
-  let destroyed = false;
+  let disposed = false;
 
   function readSlot(): QueryModel<K, T> | undefined {
     return store.findInMemory(type, id) as QueryModel<K, T> | undefined;
@@ -163,7 +155,7 @@ export function createQuery<
   }
 
   function fetchPage(offset: number): Promise<void> {
-    if (destroyed) return Promise.resolve();
+    if (disposed) return Promise.resolve();
     return runSingleFlight(flight, {
       type,
       keys: [id],
@@ -192,7 +184,14 @@ export function createQuery<
     void fetchPage(0);
   });
 
-  return handle as unknown as Query<T>;
+  return makeDisposable(handle, () => {
+    disposed = true;
+    flight.controller?.abort();
+    flight.controller = undefined;
+    batch(() => applyEvent(handle, HandleEvent.aborted()));
+    stopMirror();
+    unsub?.();
+  }) as unknown as Query<T>;
 }
 
 function untracked<R>(run: () => R): R {
