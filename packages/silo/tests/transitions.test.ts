@@ -291,7 +291,7 @@ describe("applyEvent — generation fencing", () => {
     expect(h.isPending).toBe(false);
   });
 
-  it("applies an unstamped aborted() unconditionally (destroy ends activity regardless of cycle)", () => {
+  it("applies an unstamped aborted() unconditionally (dispose ends activity regardless of cycle)", () => {
     const h = makeIdleHandle();
     applyEvent(h, HandleEvent.fetch());
     applyEvent(h, HandleEvent.aborted());
