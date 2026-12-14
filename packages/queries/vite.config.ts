@@ -11,7 +11,13 @@ export default defineConfig({
     },
     rollupOptions: {
       // `effect` is a peer dependency — never bundle it into the dist.
-      external: ["@supergrain/kernel", "@supergrain/silo", "@supergrain/silo/internal", "effect"],
+      external: [
+        "@supergrain/kernel",
+        "@supergrain/kernel/internal",
+        "@supergrain/silo",
+        "@supergrain/silo/internal",
+        "effect",
+      ],
       output: {
         globals: {
           "@supergrain/kernel": "SupergrainCore",
