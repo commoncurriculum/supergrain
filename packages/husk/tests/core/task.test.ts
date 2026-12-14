@@ -166,6 +166,21 @@ describe("reactiveTask", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a defect in an interrupted run's cleanup is still reported", async () => {
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    const boom = new Error("cleanup");
+    const task = reactiveTask((n: number) =>
+      n === 1 ? Effect.never.pipe(Effect.ensuring(Effect.die(boom))) : Effect.succeed(n),
+    );
+    const first = task.run(1);
+    await task.run(2);
+    await first;
+    expect(task.value).toBe(2);
+    expect(reportError).toHaveBeenCalledWith(boom);
+    vi.unstubAllGlobals();
+  });
+
   it("a throw inside the effect function is a defect", async () => {
     vi.stubGlobal("reportError", vi.fn());
     const task = reactiveTask((): Effect.Effect<number> => {

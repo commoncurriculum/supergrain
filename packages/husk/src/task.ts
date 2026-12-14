@@ -54,6 +54,8 @@ export function reactiveTask<Args extends unknown[], A, E>(
   let disposed = false;
 
   const settle = (owner: Run, exit: Exit.Exit<A, E>) => {
+    const defect = Exit.isFailure(exit) ? Cause.dieOption(exit.cause) : Option.none();
+    if (Option.isSome(defect)) globalThis.reportError?.(defect.value);
     if (current !== owner) return;
     current = undefined;
     const failure = Exit.isFailure(exit) ? Cause.failureOption(exit.cause) : Option.none();
@@ -71,10 +73,6 @@ export function reactiveTask<Args extends unknown[], A, E>(
         state.status = "idle";
       }
     });
-    const defect = Exit.isFailure(exit) ? Cause.dieOption(exit.cause) : Option.none();
-    if (Option.isSome(defect)) {
-      globalThis.reportError?.(defect.value);
-    }
   };
 
   const state = createReactive<TaskState<Args, A, E>>({
@@ -95,14 +93,14 @@ export function reactiveTask<Args extends unknown[], A, E>(
         // The effect's synchronous part runs inside runFork and may start another run.
         const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
         owner.fiber = fiber;
-        if (current !== owner) {
+        if (current === owner) {
+          batch(() => {
+            state.isRunning = true;
+            if (state.status === "idle") state.status = "pending";
+          });
+        } else {
           Effect.runFork(Fiber.interrupt(fiber));
-          return Effect.runPromise(Fiber.await(fiber));
         }
-        batch(() => {
-          state.isRunning = true;
-          if (state.status === "idle") state.status = "pending";
-        });
         return Effect.runPromise(Fiber.await(fiber)).then((exit) => {
           settle(owner, exit);
           return exit;
