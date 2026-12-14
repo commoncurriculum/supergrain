@@ -4,7 +4,8 @@ import { Cause, Effect, Exit, Fiber, Option } from "effect";
 import { registerDisposer, withUntracked } from "./resource";
 
 /**
- * Same fields and lifecycle as a `@supergrain/silo` handle:
+ * `status`, `value`, `error` and `isFetching` mean what they mean on a
+ * `@supergrain/silo` handle (a task has no `fetchedAt`, retry fields or `promise`):
  * - `success` — a run has succeeded; `value` is the latest success, kept when
  *   a later run fails (that run's failure is in `error`).
  * - `error`   — no run has succeeded and the latest settled run failed.
