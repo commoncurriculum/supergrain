@@ -90,8 +90,8 @@ export function reactiveTask<Args extends unknown[], A, E>(
         const previous = current?.fiber;
         const owner: Run = {};
         current = owner;
-        // The previous run's finalizers and this effect's synchronous part may start another run.
         if (previous) Effect.runFork(Fiber.interrupt(previous));
+        // The effect's synchronous part runs inside runFork and may start another run.
         const fiber = Effect.runFork(Effect.suspend(() => effectFn(...args)));
         owner.fiber = fiber;
         if (current === owner) {
