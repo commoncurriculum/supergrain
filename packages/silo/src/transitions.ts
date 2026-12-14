@@ -32,10 +32,10 @@ export type HandleEvent<T = unknown, E = SiloError> = Data.TaggedEnum<{
   Failed: { readonly error: E; readonly generation: number };
   /**
    * The in-flight fetch was abandoned without settling (interrupted,
-   * superseded, or its owner was destroyed). Ends activity but records no
+   * superseded, or its owner was disposed). Ends activity but records no
    * error — there is no outcome to record. The finder never emits this
    * (document fetches always settle); `@supergrain/queries` does, for
-   * `destroy()` and as the safety net when a run ends without settling.
+   * `dispose()` and as the safety net when a run ends without settling.
    */
   Aborted: { readonly generation?: number };
   /** Memory was cleared. */
@@ -49,7 +49,7 @@ export type HandleEvent<T = unknown, E = SiloError> = Data.TaggedEnum<{
 // cycle's state — ordering is enforced by the statechart, not by interruption
 // timing. The stamp is *required* on cycle-settling events so an emitter
 // can't silently opt out of the fence; only `Aborted` may go unstamped
-// (`destroy()` ends activity unconditionally, whatever cycle is live).
+// (`dispose()` ends activity unconditionally, whatever cycle is live).
 
 /**
  * Event constructors. Lowercase (vs. `Data.taggedEnum`'s capitalized
