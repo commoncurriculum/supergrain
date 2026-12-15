@@ -12,6 +12,7 @@ import {
 import { createReactive } from "@supergrain/kernel";
 import { tracked, useReactive } from "@supergrain/kernel/react";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 /** Let microtasks + any pending effect reruns settle. */
@@ -32,7 +33,7 @@ describe("SKILL: reactivity comes from reading reactive state", () => {
         viaProp.push(projectId);
         return `tasks-for-${projectId}`;
       });
-      return <div data-testid="p">{tasks.data ?? "…"}</div>;
+      return <div data-testid="p">{tasks.value ?? "…"}</div>;
     });
 
     // Mirrors the prop into reactive state and reads that instead — the
@@ -46,7 +47,7 @@ describe("SKILL: reactivity comes from reading reactive state", () => {
         viaState.push(id);
         return `tasks-for-${id}`;
       });
-      return <div data-testid="s">{tasks.data ?? "…"}</div>;
+      return <div data-testid="s">{tasks.value ?? "…"}</div>;
     });
 
     const Both = ({ projectId }: { projectId: string }) => (
@@ -77,10 +78,12 @@ describe('SKILL: "useReactiveTask is unaffected" by the props trap', () => {
     const seen: string[] = [];
 
     const Panel = tracked(({ projectId }: { projectId: string }) => {
-      const save = useReactiveTask(async () => {
-        seen.push(projectId); // prop read inside the task body
-        return projectId;
-      });
+      const save = useReactiveTask(() =>
+        Effect.sync(() => {
+          seen.push(projectId); // prop read inside the task body
+          return projectId;
+        }),
+      );
       return (
         <button data-testid="go" onClick={() => void save.run()}>
           save
@@ -116,7 +119,7 @@ describe('SKILL: "reads before the first await change"', () => {
         await Promise.resolve();
         return id;
       });
-      return <div data-testid="v">{r.data ?? "…"}</div>;
+      return <div data-testid="v">{r.value ?? "…"}</div>;
     });
 
     render(<C />);
@@ -140,7 +143,7 @@ describe('SKILL: "reads before the first await change"', () => {
         calls.push(id);
         return id;
       });
-      return <div data-testid="v">{r.data ?? "…"}</div>;
+      return <div data-testid="v">{r.value ?? "…"}</div>;
     });
 
     render(<C />);
@@ -162,15 +165,17 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     let handle: unknown;
     const C = tracked(() => {
-      const save = useReactiveTask(async (n: number) => {
-        ran++;
-        return n * 2;
-      });
+      const save = useReactiveTask((n: number) =>
+        Effect.sync(() => {
+          ran++;
+          return n * 2;
+        }),
+      );
       handle = save;
       return (
         <>
-          <div data-testid="pending">{String(save.isPending)}</div>
-          <div data-testid="data">{save.data ?? "none"}</div>
+          <div data-testid="running">{String(save.isPending)}</div>
+          <div data-testid="data">{save.value ?? "none"}</div>
           <button data-testid="go" onClick={() => void save.run(21)}>
             go
           </button>
@@ -190,7 +195,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     // Documented envelope fields exist; refetch does not.
     const h = handle as Record<string, unknown>;
-    for (const f of ["data", "error", "isPending", "isReady", "run"]) {
+    for (const f of ["status", "value", "error", "isPending", "run"]) {
       expect(f in h).toBe(true);
     }
     expect(h["refetch"]).toBeUndefined();
@@ -206,7 +211,7 @@ describe('SKILL: "Only `createQuery` has `refetch`"', () => {
     const C = tracked(() => {
       const r = useReactivePromise(async () => 1);
       handle = r;
-      return <div data-testid="v">{r.data ?? "…"}</div>;
+      return <div data-testid="v">{r.value ?? "…"}</div>;
     });
 
     render(<C />);
@@ -214,14 +219,14 @@ describe('SKILL: "Only `createQuery` has `refetch`"', () => {
 
     const h = handle as Record<string, unknown>;
     expect(h["refetch"]).toBeUndefined();
-    for (const f of ["data", "error", "isPending", "isReady", "promise"]) {
+    for (const f of ["status", "value", "error", "isPending", "promise"]) {
       expect(f in h).toBe(true);
     }
   });
 });
 
 describe('SKILL: "A resource has no envelope"', () => {
-  it("useResource hands back the state object itself, with no .data/.isPending wrapper", async () => {
+  it("useResource hands back the state object itself, with no .status/.value wrapper", async () => {
     const listing = defineResource(
       (): { items: string[] } => ({ items: [] }),
       async (state, args: { query: string }) => {
@@ -241,10 +246,10 @@ describe('SKILL: "A resource has no envelope"', () => {
     await waitFor(() => expect(screen.getByTestId("v").textContent).toBe("hit-for-a"));
 
     // The state object is what comes back — the envelope fields a
-    // reactivePromise carries are absent, so `.data` is not the way in.
+    // reactivePromise carries are absent, so `.value` is not the way in.
     const h = handle as Record<string, unknown>;
     expect(h["items"]).toEqual(["hit-for-a"]);
-    for (const f of ["data", "error", "isPending", "isReady", "promise", "refetch"]) {
+    for (const f of ["status", "value", "error", "isPending", "promise", "refetch"]) {
       expect(h[f]).toBeUndefined();
     }
   });
@@ -307,27 +312,24 @@ describe('SKILL: "signals in the body change — args do NOT re-attach"', () => 
   });
 });
 
-describe('SKILL: "`.data` (`null` until resolved)"', () => {
-  it("is null — not undefined — before the promise settles", async () => {
-    const seen: Array<{ data: unknown; isNull: boolean }> = [];
+describe('SKILL: "`.status` `.value` ... as on a silo handle"', () => {
+  it("is pending with an undefined value until the promise settles, then success", async () => {
+    const seen: Array<{ status: string; value: unknown }> = [];
 
     const C = tracked(() => {
       const r = useReactivePromise(async () => {
         await new Promise((res) => setTimeout(res, 5));
         return { orderId: "o1" };
       });
-      seen.push({ data: r.data, isNull: r.data === null });
-      return <div data-testid="v">{r.data?.orderId ?? "…"}</div>;
+      seen.push({ status: r.status, value: r.value });
+      return <div data-testid="v">{r.status === "success" ? r.value.orderId : "…"}</div>;
     });
 
     render(<C />);
     await waitFor(() => expect(screen.getByTestId("v").textContent).toBe("o1"));
 
-    // The first observation is the unresolved one. `data !== undefined` would
-    // NOT narrow it — the guard has to be against null.
-    expect(seen[0]!.isNull).toBe(true);
-    expect(seen[0]!.data).not.toBe(undefined);
-    expect(seen.at(-1)!.data).toEqual({ orderId: "o1" });
+    expect(seen[0]).toEqual({ status: "none", value: undefined });
+    expect(seen.at(-1)).toEqual({ status: "success", value: { orderId: "o1" } });
   });
 });
 

@@ -9,7 +9,8 @@ export { getNodesIfExist, $TRACK } from "./core";
 // primitives via `@supergrain/kernel/internal`.
 export { signal, computed } from "alien-signals";
 export { effect } from "./effect";
-export type { Disposer, SymbolDisposable } from "./disposable";
+export { dispose, type Disposer, type SymbolDisposable } from "./disposable";
+export type { Handle, Outcome, OutcomeStatus } from "./handle";
 // `stableComputed` is a kernel-grown sibling of `computed` for derived arrays:
 // one persistent reactive array, reconciled in place, so the reference is
 // stable across recomputes. See ./stable-computed.

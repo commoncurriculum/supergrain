@@ -13,7 +13,7 @@
 // =============================================================================
 import { describe, it, expect } from "vitest";
 
-import { createReactive, effect } from "../../src";
+import { createReactive, dispose, effect } from "../../src";
 import {
   $NODE,
   $PROXY,
@@ -93,7 +93,7 @@ describe("internal helpers — direct invocation", () => {
   });
 });
 
-describe("makeDisposable — attaches the Disposable protocol for husk", () => {
+describe("makeDisposable — registers what dispose() runs and attaches the Disposable protocol", () => {
   it("adds a non-enumerable [Symbol.dispose] and returns the same object", () => {
     let disposed = 0;
     const target = { a: 1 };
@@ -107,12 +107,51 @@ describe("makeDisposable — attaches the Disposable protocol for husk", () => {
     expect(disposed).toBe(1);
   });
 
-  it("leaves a frozen target untouched instead of throwing", () => {
+  it("runs the teardown once, whether reached by dispose(), [Symbol.dispose] or using", () => {
+    let disposed = 0;
+    const a = makeDisposable({}, () => disposed++);
+    dispose(a);
+    a[Symbol.dispose]();
+    dispose(a);
+    expect(disposed).toBe(1);
+
+    const b = makeDisposable({}, () => disposed++);
+    {
+      using _b = b;
+    }
+    dispose(b);
+    expect(disposed).toBe(2);
+  });
+
+  it("leaves a frozen target without [Symbol.dispose], but dispose() still tears it down", () => {
+    let disposed = 0;
     const target = Object.freeze({ a: 1 });
 
-    const result = makeDisposable(target, () => {});
+    const result = makeDisposable(target, () => disposed++);
 
     expect(result).toBe(target);
     expect(Symbol.dispose in result).toBe(false);
+    dispose(result);
+    expect(disposed).toBe(1);
+  });
+});
+
+describe("dispose", () => {
+  it("stops an effect through its stop function", () => {
+    const state = createReactive({ n: 0 });
+    let runs = 0;
+    const stop = effect(() => {
+      void state.n;
+      runs++;
+    });
+
+    dispose(stop);
+    state.n = 1;
+
+    expect(runs).toBe(1);
+  });
+
+  it("is a no-op on an object that isn't disposable", () => {
+    expect(() => dispose({ a: 1 })).not.toThrow();
   });
 });

@@ -72,11 +72,11 @@ ignored.
 
 - **Documents** and **Queries** tabs with live counts.
 - Each cached entry grouped by type, with a status badge
-  (`pending` / `success` / `error` / `fetching`).
-- A detail pane for the selected entry: `status`, `isFetching`, `failureCount`,
+  (`none` / `success` / `error` / `pending`).
+- A detail pane for the selected entry: `status`, `isPending`, `failureCount`,
   `fetchedAt`, and a collapsible explorer of its value (and error, if any).
 - A filter box, a per-store **Clear** action, and a status dot on the collapsed
-  toggle that turns blue while fetching and red on errors.
+  toggle that turns blue while a run is pending and red on errors.
 
 Everything updates reactively as fetches settle and documents change. The panel
 reads the store's state directly and **never calls `find`**, so opening it can't
@@ -101,7 +101,7 @@ import { getSiloDevtools, snapshotSilo, siloActivity, serialize } from "@supergr
 const bridge = getSiloDevtools(store); // undefined if it isn't a silo store
 if (bridge) {
   const snap = snapshotSilo(bridge); // { documents, queries, totals }
-  const activity = siloActivity(bridge); // { fetching, errored }
+  const activity = siloActivity(bridge); // { pending, errored }
 }
 // Run inside a kernel effect()/tracked() scope to subscribe to changes.
 ```
@@ -110,6 +110,6 @@ if (bridge) {
   inspectable `bridge` (or `undefined`).
 - `snapshotSilo(bridge, options?)` — a plain snapshot of the cache. Pass
   `includeValue` to serialize the value/error of selected entries only.
-- `siloActivity(bridge)` — cheap fetching/errored counts for an indicator.
+- `siloActivity(bridge)` — cheap pending/errored counts for an indicator.
 - `serialize(value, options?)` — turn an arbitrary (possibly reactive,
   possibly cyclic) value into a depth/breadth-capped `JsonNode` tree.

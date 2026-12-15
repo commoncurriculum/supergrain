@@ -556,18 +556,18 @@ describe("Store.find — idle (no fetch)", () => {
     const handle = store.find("user", null);
 
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.promise).toBeUndefined();
   });
 
   it("returns an idle handle when id is undefined", () => {
     const handle = store.find("user", undefined);
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
   });
 });
 
@@ -580,7 +580,7 @@ describe("Store.find — already in memory (fast path)", () => {
 
     expect(handle.value).not.toBeUndefined();
     expect(unwrap(handle.value)).toBe(user); // reactive proxy over the exact object
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.status).toBe("success");
 
     await flushCoalescer();
@@ -648,20 +648,20 @@ describe("Store.find — not in memory (delegates to internal batching)", () => 
     const handle = store.find("user", "1");
 
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(true);
-    expect(handle.status).toBe("pending");
+    expect(handle.isPending).toBe(true);
+    expect(handle.status).toBe("none");
   });
 
   it("transitions to SUCCESS once the network resolves", async () => {
     const handle = store.find("user", "1");
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     await flushCoalescer();
 
     expect(handle.value).not.toBeUndefined();
     expect(handle.value?.id).toBe("1");
     expect(handle.value?.attributes.firstName).toBe("User1");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.status).toBe("success");
     expect(handle.fetchedAt).toBeInstanceOf(Date);
   });
@@ -681,7 +681,7 @@ describe("Store.find — not in memory (delegates to internal batching)", () => 
     // under the hood (via Promise.all). From the store's perspective the
     // handle behavior is identical to a bulk-fetching adapter.
     const handle = store.find("post", "42");
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     await flushCoalescer();
 
@@ -734,7 +734,7 @@ describe("Store.find — handle identity", () => {
 describe("Store.find — reactive updates", () => {
   it("flips the handle to SUCCESS when an external insertDocument lands", () => {
     const handle = store.find("user", "1");
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     store.insertDocument("user", makeUser("1", { firstName: "Pushed" }));
 
@@ -811,14 +811,14 @@ describe("Store.refetch", () => {
     expect(store.refetch("user", "1")).toBe(first);
     store.refetch("user", "2");
 
-    expect(first.isFetching).toBe(true);
+    expect(first.isPending).toBe(true);
     expect(first.status).toBe("success");
     expect(first.value?.attributes.firstName).toBe("User1");
 
     await flushCoalescer();
 
     expect(requests().map(({ url }) => url.searchParams.getAll("id"))).toEqual([["1", "2"]]);
-    expect(first.isFetching).toBe(false);
+    expect(first.isPending).toBe(false);
     expect(first.value).toBe(stored);
     expect(first.value?.attributes.firstName).toBe("Fresh1");
     expect(second.value?.attributes.firstName).toBe("Fresh2");
@@ -845,7 +845,7 @@ describe("Store.refetch", () => {
     await flushCoalescer();
 
     expect(handle.value?.attributes.firstName).toBe("User1");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
   });
 
@@ -861,8 +861,8 @@ describe("Store.refetch", () => {
 
     expect(handle.value?.attributes.firstName).toBe("User1");
     expect(handle.error).toBeInstanceOf(Error);
-    expect(handle.isFetching).toBe(false);
-    expect(handle.status).toBe("success");
+    expect(handle.isPending).toBe(false);
+    expect(handle.status).toBe("error");
     expect((await handle.promise)?.attributes.firstName).toBe("User1");
   });
 
@@ -914,7 +914,7 @@ describe("Store.refetch", () => {
 
     expect(requests()).toHaveLength(2);
     expect(handle.value?.attributes.firstName).toBe("Newer");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
   });
 
   it("starts a waiting refetch in the same update that settles the fetch before it", async () => {
@@ -933,7 +933,7 @@ describe("Store.refetch", () => {
     store.refetch("user", "1");
     const seen: Array<boolean> = [];
     const stop = effect(() => {
-      seen.push(handle.isFetching);
+      seen.push(handle.isPending);
     });
 
     release!();
@@ -964,7 +964,7 @@ describe("Store.refetch", () => {
     store.refetch("user", "2");
     let thrown = false;
     const stop = effect(() => {
-      if (first.value?.attributes.firstName === "Call1" && first.isFetching && !thrown) {
+      if (first.value?.attributes.firstName === "Call1" && first.isPending && !thrown) {
         thrown = true;
         throw new Error("subscriber");
       }
@@ -978,7 +978,7 @@ describe("Store.refetch", () => {
     expect(requests()).toHaveLength(2);
     expect(first.value?.attributes.firstName).toBe("Call2");
     expect(second.value?.attributes.firstName).toBe("Call2");
-    expect(second.isFetching).toBe(false);
+    expect(second.isPending).toBe(false);
     expect(thrown).toBe(true);
   });
 
@@ -1038,12 +1038,12 @@ describe("Store.refetch", () => {
 
     expect(requests()).toHaveLength(2);
     expect(handle.status).toBe("success");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
   });
 
   it("loads a document that was never fetched, like find", async () => {
     const handle = store.refetch("user", "1");
-    expect(handle.isFetching).toBe(true);
+    expect(handle.isPending).toBe(true);
 
     await flushCoalescer();
 
@@ -1070,18 +1070,18 @@ describe("Store.clearMemory — handle transitions", () => {
     store.clearMemory();
 
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.promise).toBeUndefined();
   });
 
   it("leaves PENDING handles PENDING — the in-flight fetch is not cancelled", async () => {
     const handle = store.find("user", "1");
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     store.clearMemory();
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     await flushCoalescer();
 
@@ -1104,9 +1104,9 @@ describe("Store.clearMemory — handle transitions", () => {
 
     store.clearMemory();
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.promise).toBeUndefined();
 
     server.resetHandlers();
@@ -1133,8 +1133,8 @@ describe("Store.insertDocument — updates IDLE and ERROR handles to SUCCESS", (
     // Clear memory so the handle becomes IDLE (no in-flight fetch)
     store.clearMemory();
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
-    expect(handle.status).toBe("pending");
+    expect(handle.isPending).toBe(false);
+    expect(handle.status).toBe("none");
 
     // Now insert the document directly (no fetch involved)
     const user = makeUser("42");
@@ -1142,7 +1142,7 @@ describe("Store.insertDocument — updates IDLE and ERROR handles to SUCCESS", (
 
     expect(handle.value).not.toBeUndefined();
     expect(unwrap(handle.value)).toBe(user); // reactive proxy over the exact object
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.status).toBe("success");
   });
 
@@ -1187,9 +1187,7 @@ describe("Store.find — handle is reactive", () => {
 
     const stateHistory: Array<string> = [];
     effect(() => {
-      stateHistory.push(
-        `${handle.value === undefined ? "Absent" : "Present"}/${handle.isFetching}`,
-      );
+      stateHistory.push(`${handle.value === undefined ? "Absent" : "Present"}/${handle.isPending}`);
     });
     expect(stateHistory).toEqual(["Absent/true"]);
 
@@ -1232,12 +1230,12 @@ describe("Store.find — handle is reactive", () => {
     expect(errorHistory.at(-1)).toBeUndefined();
   });
 
-  it("isFetching toggles independently of value subscribers", async () => {
+  it("isPending toggles independently of value subscribers", async () => {
     const handle = store.find("user", "1");
 
     const fetchingHistory: Array<boolean> = [];
     effect(() => {
-      fetchingHistory.push(handle.isFetching);
+      fetchingHistory.push(handle.isPending);
     });
     expect(fetchingHistory).toEqual([true]);
 
@@ -1303,14 +1301,14 @@ describe("Store.find — unconfigured type validation", () => {
     expect(() => store.find("nope" as never, "1")).toThrow();
     const handle = store.find("user", "1");
     await flushCoalescer();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.value).toBeDefined();
   });
 
   it("still returns the idle handle for a null id without validating", () => {
     const handle = store.find("nope" as never, null);
-    expect(handle.status).toBe("pending");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.status).toBe("none");
+    expect(handle.isPending).toBe(false);
   });
 });
 
@@ -1393,8 +1391,8 @@ describe("Store.findQuery — null params before type validation", () => {
     // The conditional-read idiom `findQuery(type, ready ? params : null)` must
     // keep working while the type is feature-flagged out of config.
     const handle = store.findQuery("ghost" as never, null);
-    expect(handle.status).toBe("pending");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.status).toBe("none");
+    expect(handle.isPending).toBe(false);
   });
 
   it("still throws for non-null params on an unconfigured type", () => {
@@ -1417,7 +1415,7 @@ describe("Store.find — cached documents of unconfigured types stay readable", 
 
     expect(handle.value).toEqual({ id: "c1", body: "hi" });
     expect(handle.status).toBe("success");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
   });
 
   it("returns a cached query result without validating its query type", () => {
@@ -1427,6 +1425,6 @@ describe("Store.find — cached documents of unconfigured types stay readable", 
 
     expect(handle.value).toEqual({ total: 3 });
     expect(handle.status).toBe("success");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
   });
 });

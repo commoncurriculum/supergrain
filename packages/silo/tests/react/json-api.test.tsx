@@ -128,15 +128,15 @@ const RelatedPlanbook = tracked(function RelatedPlanbook({ stackId }: { stackId:
   const stack = stackHandle.value !== undefined ? stackHandle.value : null;
   const planbookHandle = useBelongsTo(stack, "planbook");
 
-  if (stackHandle.value === undefined && stackHandle.isFetching)
+  if (stackHandle.value === undefined && stackHandle.isPending)
     return <span data-testid="planbook">loading stack</span>;
   if (
     planbookHandle.value === undefined &&
-    !planbookHandle.isFetching &&
+    !planbookHandle.isPending &&
     planbookHandle.error === undefined
   )
     return <span data-testid="planbook">no planbook</span>;
-  if (planbookHandle.value === undefined && planbookHandle.isFetching)
+  if (planbookHandle.value === undefined && planbookHandle.isPending)
     return <span data-testid="planbook">loading planbook</span>;
   if (planbookHandle.error !== undefined) return <span data-testid="planbook">error</span>;
   return (
@@ -151,12 +151,12 @@ const RelatedCards = tracked(function RelatedCards({ stackId }: { stackId: strin
   const stack = stackHandle.value !== undefined ? stackHandle.value : null;
   const cardHandles = useHasMany(stack, "cards");
 
-  if (stackHandle.value === undefined && stackHandle.isFetching)
+  if (stackHandle.value === undefined && stackHandle.isPending)
     return <span data-testid="cards">loading stack</span>;
   if (cardHandles.length === 0) return <span data-testid="cards">no cards</span>;
   if (cardHandles.some((handle) => handle.error !== undefined))
     return <span data-testid="cards">error</span>;
-  if (cardHandles.some((handle) => handle.value === undefined && handle.isFetching))
+  if (cardHandles.some((handle) => handle.value === undefined && handle.isPending))
     return <span data-testid="cards">loading cards</span>;
   return (
     <ul data-testid="cards">
@@ -178,14 +178,14 @@ const CardListIndividually = tracked(function CardListIndividually({
   const stack = stackHandle.value !== undefined ? stackHandle.value : null;
   const cardHandles = useHasManyIndividually(stack, "cards");
 
-  if (stackHandle.value === undefined && stackHandle.isFetching)
+  if (stackHandle.value === undefined && stackHandle.isPending)
     return <span data-testid="cards">loading stack</span>;
   if (cardHandles.length === 0) return <span data-testid="cards">no cards</span>;
   return (
     <ul data-testid="cards">
       {cardHandles.map((c, i) => (
         <li key={i} data-testid={`card-${i}`}>
-          {c.value === undefined && c.isFetching
+          {c.value === undefined && c.isPending
             ? "loading…"
             : c.error !== undefined
               ? "error"

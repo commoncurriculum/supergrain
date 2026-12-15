@@ -1,4 +1,5 @@
-import { createReactive } from "@supergrain/kernel";
+import { createReactive, type SymbolDisposable } from "@supergrain/kernel";
+import { makeDisposable } from "@supergrain/kernel/internal";
 import { createActor, type ActorRefFromLogic } from "xstate";
 
 import { attachActivityListeners } from "./dom-bridge";
@@ -62,6 +63,7 @@ export interface ActivityTrackerOptions {
   inputThrottleMs?: number | undefined;
 }
 
+// eslint-disable-next-line typescript-eslint/no-unsafe-declaration-merging -- see the interface below
 export class ActivityTracker {
   /** The tracker's reactive read surface: a @supergrain/kernel object.
    *  Observe `state.status` inside `effect` / `computed`. */
@@ -106,6 +108,14 @@ export class ActivityTracker {
     });
 
     this.actor.start();
+
+    makeDisposable(this, () => {
+      this.domDetach?.();
+      this.domDetach = null;
+      for (const d of this.detachers) d();
+      this.detachers = [];
+      this.actor.stop();
+    });
   }
 
   private dispatch(event: ActivityEvent): void {
@@ -157,12 +167,7 @@ export class ActivityTracker {
     });
     return this.domDetach;
   }
-
-  destroy(): void {
-    this.domDetach?.();
-    this.domDetach = null;
-    for (const d of this.detachers) d();
-    this.detachers = [];
-    this.actor.stop();
-  }
 }
+
+// eslint-disable-next-line typescript-eslint/no-unsafe-declaration-merging, typescript-eslint/no-empty-interface -- the constructor's makeDisposable sets [Symbol.dispose]
+export interface ActivityTracker extends SymbolDisposable {}

@@ -4,8 +4,8 @@ Reactive side-effect primitives for Supergrain — the layer between `@supergrai
 
 - **`resource`** — inline reactive function with cleanup logic.
 - **`defineResource`** — reusable resource factory; args thunks make reruns explicit at the call site.
-- **`reactivePromise`** — async envelope (`data`, `error`, `isPending`, …) with abort on rerun.
-- **`reactiveTask`** — imperative async command (`.run(...)`).
+- **`reactivePromise`** — async value shaped like a silo handle (`status`, `value`, `error`, `isPending`, `promise`) with abort on rerun.
+- **`reactiveTask`** — imperative Effect command (`.run(...)`), shaped like a silo handle (`status`, `value`, typed `error`).
 - **`modifier`** — element-scoped setup/teardown; signals inside setup drive targeted re-attach without re-rendering.
 
 ## Install
@@ -43,11 +43,18 @@ const Profile = tracked(() => {
   return (
     <>
       <button onClick={() => state.userId++}>Next</button>
-      {user.data && <UserCard user={user.data} />}
+      {user.status === "success" && <UserCard user={user.value} />}
     </>
   );
 });
 ```
+
+It is a kernel `Handle`, the same core a `@supergrain/silo` handle has:
+
+- `status`: how the last finished run ended. `"none"` until one has, `"success"` when it resolved, `"error"` when it rejected. A rejection keeps the last good `value`.
+- `value` is the latest result; `error` (`unknown`) the latest settled run's rejection, cleared by a success. A rerun can be for different inputs (a new `userId`), so while it's in flight, or after it rejects, `value` still belongs to the previous inputs.
+- `isPending`: a run is in flight.
+- `promise` (for React 19 `use()`) resolves on the first success and is reused across reruns; it rejects if the first run rejects, and a later success hands out a new resolved one.
 
 Outside React, `reactivePromise(asyncFn)` returns the same envelope; pair with module-scope `createReactive`:
 
@@ -61,9 +68,9 @@ const user = reactivePromise(async (signal) => {
   return res.json() as Promise<User>;
 });
 
-user.data; // User | null
+user.status; // "none" | "success" | "error"
+user.value; // User once status is "success"
 user.isPending; // boolean
-user.isReady; // sticky — true once first resolve lands
 await user.promise; // works with React 19 `use()` for Suspense
 
 state.userId = 2; // old fetch aborts, new one starts
@@ -167,9 +174,16 @@ const cursor = resource({ x: 0, y: 0 }, (state, { onCleanup }) => {
 opts.enabled = false; // listener detaches
 ```
 
-## `reactiveTask(asyncFn)` + `useReactiveTask(asyncFn)`
+## `reactiveTask(effectFn)` + `useReactiveTask(effectFn)`
 
-Imperative. No auto-tracking. Same envelope shape as `reactivePromise`, plus `.run(...args)`.
+Imperative. No auto-tracking. Takes a function that returns an [Effect](https://effect.website) (`effect` is a peer dependency) and is a kernel `Handle`, the same core a `@supergrain/silo` handle has:
+
+- `status`: how the last finished run ended. `"none"` until one has (including before the first `run()`), `"success"` when it succeeded, `"error"` when it failed. A failure keeps the last good `value`.
+- `value` is the latest success; `error` (the Effect's typed `E`) is the latest settled run's failure, cleared by a success. Narrowing on `status` types them.
+- `isPending`: a run is in flight.
+- `run(...args)` resolves with the run's `Exit`; it never rejects.
+
+A new run interrupts the one in flight, and disposing (or unmounting) interrupts it too. A defect (a die or a throw) leaves the outcome as it was and goes to `reportError`.
 
 In React:
 
@@ -178,10 +192,7 @@ import { tracked } from "@supergrain/kernel/react";
 import { useReactiveTask } from "@supergrain/husk/react";
 
 const SaveButton = tracked(({ draft }: { draft: Draft }) => {
-  const save = useReactiveTask(async (d: Draft) => {
-    const res = await fetch("/drafts", { method: "POST", body: JSON.stringify(d) });
-    return res.json() as Promise<Draft>;
-  });
+  const save = useReactiveTask((d: Draft) => api.saveDraft(d)); // Effect<Draft, SaveError>
   return (
     <button onClick={() => save.run(draft)} disabled={save.isPending}>
       {save.isPending ? "Saving…" : save.error ? "Retry" : "Save"}
@@ -190,20 +201,17 @@ const SaveButton = tracked(({ draft }: { draft: Draft }) => {
 });
 ```
 
-Task identity is stable across renders (safe to pass to children); the `asyncFn` closure refreshes per render via a ref so closed-over values stay current.
+Task identity is stable across renders (safe to pass to children); the `effectFn` closure refreshes per render via a ref so closed-over values stay current.
 
 Outside React:
 
 ```ts
 import { reactiveTask } from "@supergrain/husk";
 
-const saveDraft = reactiveTask(async (d: Draft) => {
-  const res = await fetch("/drafts", { method: "POST", body: JSON.stringify(d) });
-  return res.json() as Promise<Draft>;
-});
+const saveDraft = reactiveTask((d: Draft) => api.saveDraft(d));
 
-await saveDraft.run(myDraft);
-saveDraft.data; // Draft | null
+const exit = await saveDraft.run(myDraft); // Exit<Draft, SaveError>
+if (saveDraft.status === "success") saveDraft.value; // Draft
 ```
 
 ## `modifier(fn)` + `useModifier(m, ...args)`
@@ -239,7 +247,7 @@ Set `observerSettings.box = "border-box"` from anywhere — the modifier tears d
 
 ## `dispose(resource)`
 
-Free function that stops a resource permanently: aborts in-flight work, runs cleanups, halts the effect. Idempotent, safe on any object. In React, `useResource` / `useReactivePromise` dispose automatically on unmount.
+Stops a resource permanently: aborts in-flight work, runs cleanups, halts the effect. Idempotent, safe on any object. It is `@supergrain/kernel`'s `dispose`, re-exported, so the same call stops an `effect()`, a `createQuery` handle or an `ActivityTracker`. In React, `useResource` / `useReactivePromise` / `useReactiveTask` dispose automatically on unmount.
 
 ```ts
 import { reactivePromise, dispose } from "@supergrain/husk";
@@ -279,7 +287,7 @@ const user = reactivePromise(async (signal) =>
 );
 
 // Read from anywhere — non-React code, tests, event handlers:
-console.log(user.data);
+console.log(user.value);
 state.userId = 2; // reruns from anywhere
 ```
 

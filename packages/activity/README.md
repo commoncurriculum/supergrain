@@ -28,7 +28,7 @@ pnpm add @supergrain/activity
 ## Usage
 
 ```ts
-import { effect } from "@supergrain/kernel";
+import { dispose, effect } from "@supergrain/kernel";
 import { ActivityTracker } from "@supergrain/activity";
 
 const activity = new ActivityTracker();
@@ -48,7 +48,7 @@ activity.on("active", (e) => {
 });
 
 // later
-activity.destroy();
+dispose(activity); // or bind it with `using`
 ```
 
 ## Two surfaces: state and events
@@ -121,4 +121,4 @@ if (activity.state.status === "idle" && activity.currentDurationMs() > 60_000) â
   Defaults to the global `document`; pass one outside the browser, where it
   throws rather than dereferencing a missing global. Idempotent; returns a
   detach function.
-- `destroy()` â€” detach everything and stop the chart.
+- The tracker is `Disposable`: `dispose(tracker)` from `@supergrain/kernel`, or a `using` declaration, detaches everything and stops the chart.

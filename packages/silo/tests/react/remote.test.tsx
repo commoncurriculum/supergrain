@@ -305,7 +305,7 @@ describe("useRemoteQuery", () => {
       </Provider>,
     );
     await wait(20);
-    expect(screen.getByTestId("pending").textContent).toBe("pending");
+    expect(screen.getByTestId("pending").textContent).toBe("none");
     expect(server.requests).toEqual([]);
 
     expect(() => render(<Pending />)).toThrow(/must be used within the Provider/);

@@ -1,6 +1,7 @@
 import type { activityMachine } from "../src/machines/activity";
 import type { ActorRefFromLogic } from "xstate";
 
+import { dispose } from "@supergrain/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTracker, type ActivityEvent } from "../src/activity-tracker";
@@ -184,7 +185,7 @@ describe("ActivityTracker — DOM-driven state", () => {
     fake.dispatch("keydown");
     expect(tracker.state.status).toBe("active");
 
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("reflects hidden and return in state.status", () => {
@@ -200,7 +201,7 @@ describe("ActivityTracker — DOM-driven state", () => {
     fake.dispatch("visibilitychange");
     expect(tracker.state.status).toBe("active");
 
-    tracker.destroy();
+    dispose(tracker);
   });
 });
 
@@ -220,7 +221,7 @@ describe("ActivityTracker.on — events", () => {
     windowOf(fake).dispatch("blur"); // active → hidden
     expect(log).toEqual(["idle", "active", "hidden"]);
 
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("reports a return from hidden as active with fromState + durationMs", () => {
@@ -251,7 +252,7 @@ describe("ActivityTracker.on — events", () => {
     fake.dispatch("visibilitychange");
     expect(returns).toHaveLength(1); // no more after unsubscribe
 
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("carries fromState, toState, at, and durationMs", () => {
@@ -270,7 +271,7 @@ describe("ActivityTracker.on — events", () => {
     expect(typeof events[0]?.at).toBe("number");
     expect(events[1]).toMatchObject({ fromState: "idle", toState: "active" });
 
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("fans a transition out to every listener of that event", () => {
@@ -286,7 +287,7 @@ describe("ActivityTracker.on — events", () => {
     expect(a).toEqual(["a"]);
     expect(b).toEqual(["b"]);
 
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("continued input keeps active without a new event or resetting the clock", () => {
@@ -307,7 +308,7 @@ describe("ActivityTracker.on — events", () => {
     // Clock runs from when active began, NOT from the last input:
     expect(tracker.currentDurationMs()).toBe(2_000);
 
-    tracker.destroy();
+    dispose(tracker);
   });
 });
 
@@ -320,13 +321,13 @@ describe("ActivityTracker.attachDOM", () => {
     const second = tracker.attachDOM(asDocument(fake));
     expect(second).toBe(first);
     expect(fake.handlerCount()).toBe(listeners);
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("throws a clear error when no document is available", () => {
     const tracker = new ActivityTracker();
     expect(() => tracker.attachDOM()).toThrow(/no document available/);
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("seeds hidden when attached to a background tab", () => {
@@ -335,7 +336,7 @@ describe("ActivityTracker.attachDOM", () => {
     fake.hidden = true; // loaded in a background tab
     tracker.attachDOM(asDocument(fake));
     expect(tracker.state.status).toBe("hidden");
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("seeds hidden when the window is not focused", () => {
@@ -344,13 +345,23 @@ describe("ActivityTracker.attachDOM", () => {
     fake.focused = false; // visible tab, but another window has focus
     tracker.attachDOM(asDocument(fake));
     expect(tracker.state.status).toBe("hidden");
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("stays active when attached to a focused, visible tab", () => {
     const tracker = new ActivityTracker();
     tracker.attachDOM(asDocument(new FakeDocument()));
     expect(tracker.state.status).toBe("active");
-    tracker.destroy();
+    dispose(tracker);
+  });
+
+  it("leaving a using block detaches every listener", () => {
+    const fake = new FakeDocument();
+    {
+      using tracker = new ActivityTracker();
+      tracker.attachDOM(asDocument(fake));
+      expect(fake.handlerCount()).toBeGreaterThan(0);
+    }
+    expect(fake.handlerCount()).toBe(0);
   });
 });

@@ -119,13 +119,13 @@ export function UserCard({ id }: { id: string }) {
 
   if (user.value === undefined) {
     if (user.error) return <ErrorState error={user.error} />;
-    return <Skeleton />; // no value yet (pending / fetching)
+    return <Skeleton />; // no value yet (none, or a first load in flight)
   }
   return <div>{user.value.attributes.firstName}</div>;
 }
 ```
 
-`useDocument` returns a reactive `DocumentHandle<User>` with flat, orthogonal fields: `value`, `error`, `isFetching`, `fetchedAt`, `failureCount`, `lastError` (plus a derived `status`). They vary independently, so a stale `value` and a fresh refetch `error` coexist instead of clobbering each other. Same `(type, id)` always returns the same handle object across renders, and each field is tracked independently — a component reading only `value` doesn't re-render when a background refetch toggles `isFetching`.
+`useDocument` returns a reactive `DocumentHandle<User>` with flat, orthogonal fields: `value`, `error`, `isPending`, `fetchedAt`, `failureCount`, `lastError`, and `status` (how the last fetch ended: `"none"`, `"success"` or `"error"`). A stale `value` and a fresh refetch `error` coexist instead of clobbering each other: a failed refetch is `status: "error"` with the last good `value` kept. Same `(type, id)` always returns the same handle object across renders, and each field is tracked independently — a component reading only `value` doesn't re-render when a background refetch toggles `isPending`.
 
 ### 4. Or suspend, if you prefer
 
@@ -232,7 +232,7 @@ Methods:
 - `find(type, id)` → `DocumentHandle<T>`
 - `findDocumentsIndividually(type, ids)` → `DocumentHandle<T>[]` — one independent handle per id (each settles on its own)
 - `findDocumentsTogether(type, ids)` → `DocumentsTogetherHandle<T>` — an all-or-nothing batch handle (settles once every id has loaded, or as soon as one fails)
-- `refetch(type, id)` → `DocumentHandle<T>` — fetches the document again even if it's loaded, e.g. when a socket says it changed and you can't apply the change yourself. The handle keeps its `value` while `isFetching`; the response goes through the processor and `insertDocument` (so `hooks.prepareInsert` sees it) and is diffed in per `onRefetch`. Refetches in one batch window share one `adapter.find`. If a fetch of the document is already in flight, the refetch starts when it settles, so that older fetch's response never lands last. A response that leaves the document out keeps the stored value and sets no error. Unlike a remote query's `refetch()`, it returns the handle, not a promise; after a failed first load, `promise` stays rejected until a refetch succeeds.
+- `refetch(type, id)` → `DocumentHandle<T>` — fetches the document again even if it's loaded, e.g. when a socket says it changed and you can't apply the change yourself. The handle keeps its `value` while `isPending`; the response goes through the processor and `insertDocument` (so `hooks.prepareInsert` sees it) and is diffed in per `onRefetch`. Refetches in one batch window share one `adapter.find`. If a fetch of the document is already in flight, the refetch starts when it settles, so that older fetch's response never lands last. A response that leaves the document out keeps the stored value and sets no error. Unlike a remote query's `refetch()`, it returns the handle, not a promise; after a failed first load, `promise` stays rejected until a refetch succeeds.
 - `findInMemory(type, id)` → `T | undefined`
 - `findAllInMemory(type)` → `readonly T[]` — every loaded document of a type, in first-load order; the same reactive array every call (see [Listing what's loaded](#listing-whats-loaded))
 - `insertDocument(type, doc)` → `void`
@@ -320,43 +320,25 @@ For non-React use, import `createDocumentStore` directly from `@supergrain/silo`
 
 ### `DocumentHandle<T, E = SiloError>`
 
-A reactive handle for a single document — a `status`-discriminated union over flat fields, each tracked independently inside a `tracked()` scope.
+A reactive handle for a single document: the kernel's `Handle` plus fetch bookkeeping, each field tracked independently inside a `tracked()` scope. Every async handle in supergrain (documents, queries, `findDocumentsTogether`, husk's `reactivePromise` and `reactiveTask`) shares the `Handle` core.
 
 ```ts
-type DocumentHandle<T, E = SiloError> =
-  | {
-      status: "pending";
-      value: undefined;
-      error: undefined;
-      fetchedAt: undefined;
-      isFetching: boolean;
-      failureCount: number; // failed attempts this cycle
-      lastError: E | undefined; // latest attempt error while retrying
-      promise: Promise<T> | undefined;
-    }
-  | {
-      status: "success";
-      value: T;
-      error: E | undefined;
-      fetchedAt: Date; // refetch error coexists
-      isFetching: boolean;
-      failureCount: number;
-      lastError: E | undefined;
-      promise: Promise<T> | undefined;
-    }
-  | {
-      status: "error";
-      value: undefined;
-      error: E;
-      fetchedAt: undefined;
-      isFetching: boolean;
-      failureCount: number;
-      lastError: E | undefined;
-      promise: Promise<T> | undefined;
-    };
+// From @supergrain/kernel
+type Outcome<T, E> =
+  | { status: "none"; value: undefined; error: undefined } // no run has finished
+  | { status: "success"; value: T; error: undefined }
+  | { status: "error"; value: T | undefined; error: E }; // value = the last good one
+type Handle<T, E> = Outcome<T, E> & { isPending: boolean }; // a run is in flight
+
+type DocumentHandle<T, E = SiloError> = Handle<T, E> & {
+  fetchedAt: Date | undefined;
+  failureCount: number; // failed attempts this cycle
+  lastError: E | undefined; // latest attempt error while retrying
+  promise: Promise<T> | undefined;
+};
 ```
 
-Narrowing on `status` (or on `value !== undefined`) refines `value` to `T`. The fields still vary independently, so all states are representable — including a `value` present alongside a refetch `error` (stale data + refetch error), which a single flat status enum couldn't express: that's the `success` arm with `error` set. `status` stays `"success"` across a refetch (the orthogonal `isFetching` flips instead), so narrowing on it never adds a re-render. `value: undefined` is the not-loaded sentinel — a loaded-but-`null` value is `status: "success"` with `value: null`, distinct from `pending`. There is no separate "idle" status (earlier versions had `"IDLE"`): a not-yet-started handle is `status: "pending"` with `isFetching: false`, and a first load in flight is `status: "pending"` with `isFetching: true` — "has a fetch started" lives on the `isFetching` axis, not in `status`.
+`status` says how the last finished fetch ended, and `isPending` says whether one is running now; the two are independent. A handle nobody has fetched is `"none"` with `isPending: false`; a first load in flight is `"none"` with `isPending: true`; a background refetch of a loaded document is `"success"` with `isPending: true`. A failed refetch is `"error"` and keeps the last good `value`, so a UI can show the stale data next to the error. Narrowing on `"success"` refines `value` to `T`; a loaded-but-`null` value is `"success"` with `value: null`.
 
 `failureCount` / `lastError` make a _retrying_ fetch observable separately from a _terminal_ one. While `retry` keeps re-attempting, `error` stays unset (no give-up yet) but each failed attempt bumps `failureCount` and records `lastError` — so under the infinite default retry a down backend shows climbing failures and the latest cause instead of a silent spinner. They reset to `0` / `undefined` the moment an attempt succeeds; on terminal failure `lastError` equals `error`.
 
@@ -367,16 +349,12 @@ Narrowing on `status` (or on `value !== undefined`) refines `value` to `T`. The 
 The all-or-nothing handle returned by `findDocumentsTogether` / `useDocumentsTogether` — a whole batch of documents treated as one unit.
 
 ```ts
-interface DocumentsTogetherHandle<T, E = SiloError> {
-  status: "pending" | "success" | "error";
-  value: T[] | undefined; // all documents, in id order — present only on "success"
-  error: E | undefined; // the first failing document's error, on "error"
-  isFetching: boolean; // any document is fetching
+type DocumentsTogetherHandle<T, E = SiloError> = Handle<T[], E> & {
   promise: Promise<T[]> | undefined; // resolves with all docs, or rejects on the first failure
-}
+};
 ```
 
-`status` is `"pending"` until every requested id has loaded, then `"success"` (with `value` = all documents in id order), or `"error"` the moment any id fails — terminal, like `Promise.all`. `promise` is present once every id's handle carries its own first-load promise (created when its fetch starts, or by an `insertDocument`) — while any handle is idle (`null` ids, or after `clearMemory`) it stays `undefined`, since an idle slot has nothing to resolve with. `value` is the same array reference across in-place updates (it's reconciled, not swapped), so `<For each={docs.value}>` and `use(docs.promise)` stay stable. For the per-document view — one handle each, settling independently — use `findDocumentsIndividually` / `useDocumentsIndividually` and branch each handle's own `status`.
+`status` is `"error"` while any document's is (with that document's `error`), else `"success"` once every requested id has a value (`value` = all documents in id order), else `"none"`. `isPending` is true while any document is fetching. `promise` is present once every id's handle carries its own first-load promise (created when its fetch starts, or by an `insertDocument`) — while any handle is idle (`null` ids, or after `clearMemory`) it stays `undefined`, since an idle slot has nothing to resolve with. `value` is the same array reference across in-place updates (it's reconciled, not swapped), so `<For each={docs.value}>` and `use(docs.promise)` stay stable. For the per-document view — one handle each, settling independently — use `findDocumentsIndividually` / `useDocumentsIndividually` and branch each handle's own `status`.
 
 ### React hooks
 
@@ -385,9 +363,9 @@ From `@supergrain/silo/react`:
 All returned from `createDocumentStoreContext<S>()`; destructure and re-export from your store module.
 
 - `Provider({ config?, store?, initial?, onMount?, children })` — provide exactly one of `config` (wrapped in `createDocumentStore()` exactly once per mount) or `store` (an existing store instance, adopted as-is — to share one store across multiple React roots or drive it from non-React code); supplying neither, or both, throws. Optional `initial` seeds documents/query results before the first render; optional `onMount` runs synchronously after seeding for imperative setup. Both run regardless of which source supplied the store.
-- `useDocument(type, id | null | undefined)` → `DocumentHandle<T>`. `null`/`undefined` id returns an idle handle (useful for conditional fetching — `useDocument("user", isLoggedIn ? myId : null)`). "Idle" isn't a separate `status`: the handle reads `status: "pending"` with `isFetching: false` (detect it as `status === "pending" && !isFetching` if you need to). There's no `"IDLE"` status — it folded onto the orthogonal `isFetching` axis.
+- `useDocument(type, id | null | undefined)` → `DocumentHandle<T>`. `null`/`undefined` id returns an idle handle (useful for conditional fetching — `useDocument("user", isLoggedIn ? myId : null)`). It reads `status: "none"` with `isPending: false`.
 - `useDocumentsIndividually(type, ids | null | undefined)` → `DocumentHandle<T>[]`. One **independent** handle per id, in id order — each settles on its own, so you can render each document as it arrives (a per-row spinner/error). `null`/`undefined`/empty ids → `[]`. The array identity stays stable across renders while the ids are unchanged.
-- `useDocumentsTogether(type, ids | null | undefined)` → `DocumentsTogetherHandle<T>`. The **all-or-nothing** batch: `pending` until every id has loaded, `success` with `value` = all documents in id order once they all have, `error` if any fails; a combined `promise` (for `use()`) resolves with all documents or rejects on the first failure. `null`/`undefined` ids → an idle handle; empty ids → immediately `success` with `value: []`. The handle (and its promise) stays stable across renders while the ids are unchanged.
+- `useDocumentsTogether(type, ids | null | undefined)` → `DocumentsTogetherHandle<T>`. The **all-or-nothing** batch: `none` until every id has loaded, `success` with `value` = all documents in id order once they all have, `error` if any fails; a combined `promise` (for `use()`) resolves with all documents or rejects on the first failure. `null`/`undefined` ids → an idle handle; empty ids → immediately `success` with `value: []`. The handle (and its promise) stays stable across renders while the ids are unchanged.
 - `useDocumentStore()` → store API. Escape hatch for imperative ops (`insertDocument`, `clearMemory`, query methods).
 - `useQuery(type, params | null | undefined)` → `QueryHandle<Result>`. Same null-handling as `useDocument`.
 
@@ -614,7 +592,7 @@ function DashboardView({ workspaceId }: { workspaceId: number }) {
 }
 ```
 
-Same `QueryHandle<T>` shape as `DocumentHandle<T>` — flat `value` / `error` / `isFetching` / `fetchedAt` / `failureCount` / `lastError` / `status` plus `promise`. Same Suspense opt-in via `use(handle.promise)`. Same stable handle identity, so two components requesting `{ workspaceId: 7 }` get the same reactive object.
+Same `QueryHandle<T>` shape as `DocumentHandle<T>` — flat `value` / `error` / `isPending` / `fetchedAt` / `failureCount` / `lastError` / `status` plus `promise`. Same Suspense opt-in via `use(handle.promise)`. Same stable handle identity, so two components requesting `{ workspaceId: 7 }` get the same reactive object.
 
 Object key identity is **deep-equal**: `{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` hit the same slot. The library stable-stringifies for cache lookup; adapters see the raw objects.
 
@@ -852,7 +830,7 @@ These aren't "same library, different maturity" — they're genuinely different 
 - **Cross-query sync without manual wiring.** Edit user #42 with `insertDocument("user", updated42)` — every list, detail view, and relationship re-renders instantly, no network call. TQ needs pattern invalidation precisely _because_ it doesn't normalize; each query has its own copy of the data that drifts.
 - **Request batching.** 50 `<UserCard id={x} />` components collapse into one network request. TQ has no equivalent built into the primitive.
 - **One cache, not two.** TQ almost always sits beside Zustand/Redux/etc. — two caches to reconcile. Our store is both.
-- **Fine-grained reactivity.** Reading `handle.value` re-renders only when the value changes, not when a background refetch toggles `handle.isFetching`. TQ returns a new `{data, isLoading, error}` object every render — whole-handle subscription only, no field-level reads.
+- **Fine-grained reactivity.** Reading `handle.value` re-renders only when the value changes, not when a background refetch toggles `handle.isPending`. TQ returns a new `{data, isLoading, error}` object every render — whole-handle subscription only, no field-level reads.
 - **Simpler invalidation model.** Normalization + reactive propagation handles most of what pattern invalidation exists to solve. You don't need an invalidation graph if mutations just write to the store.
 
 ### When to pick which

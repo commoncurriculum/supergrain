@@ -151,7 +151,7 @@ export const SiloPanelContent = tracked(function SiloPanelContent({
 
 /**
  * A status dot for the collapsed toggle: blue while any inspected store is
- * fetching, red if any entry is errored, green otherwise. Tracked, so it lives
+ * pending, red if any entry is errored, green otherwise. Tracked, so it lives
  * even when the panel is closed.
  */
 export const SiloStatusDot = tracked(function SiloStatusDot({
@@ -159,25 +159,25 @@ export const SiloStatusDot = tracked(function SiloStatusDot({
 }: {
   bridges: ReadonlyArray<SiloDevtoolsBridge>;
 }) {
-  let fetching = 0;
+  let pending = 0;
   let errored = 0;
   for (const bridge of bridges) {
     // Cheap totals-only scan — no group/entry allocation, and subscribes the
-    // (always-mounted) dot to just `isFetching` / `status` per handle.
+    // (always-mounted) dot to just `isPending` / `status` per handle.
     const activity = siloActivity(bridge);
-    fetching += activity.fetching;
+    pending += activity.pending;
     errored += activity.errored;
   }
   return (
     <span
-      data-variant={dotVariant(fetching, errored)}
-      className="inline-block size-2 rounded-full bg-emerald-500 data-[variant=error]:bg-red-500 data-[variant=fetching]:animate-pulse data-[variant=fetching]:bg-blue-500"
+      data-variant={dotVariant(pending, errored)}
+      className="inline-block size-2 rounded-full bg-emerald-500 data-[variant=error]:bg-red-500 data-[variant=pending]:animate-pulse data-[variant=pending]:bg-blue-500"
     />
   );
 });
 
-function dotVariant(fetching: number, errored: number): string {
-  if (fetching > 0) return "fetching";
+function dotVariant(pending: number, errored: number): string {
+  if (pending > 0) return "pending";
   if (errored > 0) return "error";
   return "ok";
 }
@@ -242,14 +242,14 @@ interface Tone {
 }
 
 function badge(entry: SiloEntrySnapshot): Tone {
-  if (entry.isFetching)
-    return { label: "fetching", badge: "bg-blue-50 text-blue-700", text: "text-blue-700" };
+  if (entry.isPending)
+    return { label: "pending", badge: "bg-blue-50 text-blue-700", text: "text-blue-700" };
   if (entry.status === "error")
     return { label: "error", badge: "bg-red-50 text-red-700", text: "text-red-700" };
   if (entry.status === "success") {
     return { label: "success", badge: "bg-emerald-50 text-emerald-700", text: "text-emerald-700" };
   }
-  return { label: "pending", badge: "bg-gray-100 text-gray-500", text: "text-gray-500" };
+  return { label: "none", badge: "bg-gray-100 text-gray-500", text: "text-gray-500" };
 }
 
 function EntryDetail({ entry }: { entry: SiloEntrySnapshot }) {
@@ -262,8 +262,8 @@ function EntryDetail({ entry }: { entry: SiloEntrySnapshot }) {
       <div className="mb-3 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1">
         <span className="text-gray-500">status</span>
         <span className={`font-mono text-xs ${tone.text}`}>{tone.label}</span>
-        <span className="text-gray-500">isFetching</span>
-        <span className="font-mono text-xs text-gray-700">{String(entry.isFetching)}</span>
+        <span className="text-gray-500">isPending</span>
+        <span className="font-mono text-xs text-gray-700">{String(entry.isPending)}</span>
         <span className="text-gray-500">failureCount</span>
         <span className="font-mono text-xs text-gray-700">{entry.failureCount}</span>
         <span className="text-gray-500">fetchedAt</span>
