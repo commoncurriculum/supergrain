@@ -79,7 +79,7 @@ const adapter: QueryAdapter<PlanbookRef> = {
 const query = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
 
 await query.refetch(); // fetch page 0
-query.status; // "pending" | "success" | "error", as on a silo handle
+query.status; // "none" | "success" | "error", as on a silo handle
 query.value?.results; // PlanbookRef[] — reactive, lives in the store
 query.value?.nextOffset; // number | null
 
@@ -131,8 +131,8 @@ const PlanbookList = tracked(({ userId }: { userId: string }) => {
         ))}
       </ul>
       {query.value?.nextOffset != null && (
-        <button disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
-          {query.isFetching ? "Loading…" : "Load more"}
+        <button disabled={query.isPending} onClick={() => query.fetchNextPage()}>
+          {query.isPending ? "Loading…" : "Load more"}
         </button>
       )}
     </>
@@ -210,10 +210,10 @@ A new `refetch()` (or `dispose(query)`) interrupts any in-flight fetch — its a
 
 ### `Query<T>`
 
-A silo `DocumentHandle` over the stored page state, plus paging. Every field moves exactly as on a document handle (`status`, `value`, `error`, `isFetching`, `fetchedAt`, `failureCount`, `lastError`, `promise`):
+A silo `DocumentHandle` over the stored page state, plus paging. Every field moves exactly as on a document handle (`status`, `value`, `error`, `isPending`, `fetchedAt`, `failureCount`, `lastError`, `promise`):
 
 - `value: { results: Array<T>; nextOffset: number | null } | undefined` — `undefined` until the first page lands; then the accumulated page items and the cursor for the next page (`null` when exhausted). A failed refetch keeps it.
-- `status` — `"pending"` until a page lands, `"success"` once one has, `"error"` when the first fetch failed.
+- `status` — how the last fetch ended: `"none"` until one has, then `"success"` or `"error"` (a failed refetch keeps `value`).
 - `error: SiloError | undefined` — the last settled fetch's typed failure.
 - `fetchNextPage(): Promise<void>` — fetch + merge the next page using the stored `nextOffset` (or 0).
 - `refetch(): Promise<void>` — refetch from offset 0, replacing the results array.

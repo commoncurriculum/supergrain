@@ -188,7 +188,7 @@ export interface QueryConfig<
 
 /**
  * Reactive handle for a single query result — exactly a `DocumentHandle<T>`:
- * the same flat orthogonal fields (`value` / `error` / `isFetching` /
+ * the same flat orthogonal fields (`value` / `error` / `isPending` /
  * `fetchedAt`), same `promise`, same statechart, same Suspense semantics. The
  * alias exists so hook return types read clearly at call sites
  * (`useQuery(...) → QueryHandle<Dashboard>` vs. `useDocument(...) →

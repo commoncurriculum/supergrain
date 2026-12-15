@@ -56,7 +56,7 @@ export interface SiloDevtoolsBridge {
 // `./store` / `./internal`.
 export type { InternalState } from "./store";
 export type { InternalHandle } from "./transitions";
-export type { HandleStatus } from "./store";
+export type { OutcomeStatus } from "@supergrain/kernel";
 
 /**
  * Attach a {@link SiloDevtoolsBridge} to `store` under {@link SILO_DEVTOOLS}.

@@ -100,7 +100,7 @@ describe("RemoteQueryStore.fetch", () => {
     await superseded;
 
     expect(handle.value?.totals).toEqual([9, 9]);
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(server.count(1)).toBe(3);
   });
 
@@ -155,7 +155,7 @@ describe("RemoteQueryStore.find", () => {
     const handle = store.find(summaryQuery, null);
     await handle.refetch();
 
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.value).toBeUndefined();
     expect(server.count(1)).toBe(0);
   });
@@ -217,7 +217,7 @@ describe("RemoteQueryStore.find", () => {
     await advance(5);
 
     expect((handle.error as AdapterError).reason).toBe("defect");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(reasons).toEqual(["defect"]);
     dispose();
   });

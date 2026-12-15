@@ -11,6 +11,8 @@
 // If a refactor accidentally relaxes a generic to `unknown`, every assertion
 // below stops compiling — that's the point.
 // =============================================================================
+import type { OutcomeStatus } from "@supergrain/kernel";
+
 import { describe, expectTypeOf, it } from "vitest";
 
 import {
@@ -19,7 +21,6 @@ import {
   type DocumentsTogetherHandle,
   type DocumentStore,
   type DocumentStoreConfig,
-  type HandleStatus,
   type QueryHandle,
   type SiloError,
 } from "../src";
@@ -166,9 +167,9 @@ describe("DocumentStore.find / findInMemory — `type` narrows doc shape", () =>
     const h = store.find("user", "1");
     expectTypeOf(h.value).toEqualTypeOf<User | undefined>();
     expectTypeOf(h.error).toEqualTypeOf<SiloError | undefined>();
-    expectTypeOf(h.isFetching).toEqualTypeOf<boolean>();
+    expectTypeOf(h.isPending).toEqualTypeOf<boolean>();
     expectTypeOf(h.fetchedAt).toEqualTypeOf<Date | undefined>();
-    expectTypeOf(h.status).toEqualTypeOf<HandleStatus>();
+    expectTypeOf(h.status).toEqualTypeOf<OutcomeStatus>();
     expectTypeOf(h.promise).toEqualTypeOf<Promise<User> | undefined>();
   });
 });
@@ -199,10 +200,10 @@ describe("DocumentStore.findDocumentsIndividually / findDocumentsTogether — `t
       expectTypeOf(docs.error).toEqualTypeOf<undefined>();
     }
     if (docs.status === "error") {
-      expectTypeOf(docs.value).toEqualTypeOf<undefined>();
+      expectTypeOf(docs.value).toEqualTypeOf<Array<User> | undefined>();
       expectTypeOf(docs.error).toEqualTypeOf<SiloError>();
     }
-    if (docs.status === "pending") {
+    if (docs.status === "none") {
       expectTypeOf(docs.value).toEqualTypeOf<undefined>();
     }
   });
@@ -335,9 +336,9 @@ describe("QueryHandle exposes correctly-typed observable fields", () => {
     const h = store.findQuery("search", { q: "x" });
     expectTypeOf(h.value).toEqualTypeOf<SearchResult | undefined>();
     expectTypeOf(h.error).toEqualTypeOf<SiloError | undefined>();
-    expectTypeOf(h.isFetching).toEqualTypeOf<boolean>();
+    expectTypeOf(h.isPending).toEqualTypeOf<boolean>();
     expectTypeOf(h.fetchedAt).toEqualTypeOf<Date | undefined>();
-    expectTypeOf(h.status).toEqualTypeOf<HandleStatus>();
+    expectTypeOf(h.status).toEqualTypeOf<OutcomeStatus>();
     expectTypeOf(h.promise).toEqualTypeOf<Promise<SearchResult> | undefined>();
   });
 });

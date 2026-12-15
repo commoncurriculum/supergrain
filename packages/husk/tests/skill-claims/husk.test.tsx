@@ -174,7 +174,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
       handle = save;
       return (
         <>
-          <div data-testid="running">{String(save.isFetching)}</div>
+          <div data-testid="running">{String(save.isPending)}</div>
           <div data-testid="data">{save.value ?? "none"}</div>
           <button data-testid="go" onClick={() => void save.run(21)}>
             go
@@ -195,7 +195,7 @@ describe('SKILL: "useReactiveTask ... only run()"', () => {
 
     // Documented envelope fields exist; refetch does not.
     const h = handle as Record<string, unknown>;
-    for (const f of ["status", "value", "error", "isFetching", "run"]) {
+    for (const f of ["status", "value", "error", "isPending", "run"]) {
       expect(f in h).toBe(true);
     }
     expect(h["refetch"]).toBeUndefined();
@@ -219,7 +219,7 @@ describe('SKILL: "Only `createQuery` has `refetch`"', () => {
 
     const h = handle as Record<string, unknown>;
     expect(h["refetch"]).toBeUndefined();
-    for (const f of ["status", "value", "error", "isFetching", "promise"]) {
+    for (const f of ["status", "value", "error", "isPending", "promise"]) {
       expect(f in h).toBe(true);
     }
   });
@@ -249,7 +249,7 @@ describe('SKILL: "A resource has no envelope"', () => {
     // reactivePromise carries are absent, so `.value` is not the way in.
     const h = handle as Record<string, unknown>;
     expect(h["items"]).toEqual(["hit-for-a"]);
-    for (const f of ["status", "value", "error", "isFetching", "promise", "refetch"]) {
+    for (const f of ["status", "value", "error", "isPending", "promise", "refetch"]) {
       expect(h[f]).toBeUndefined();
     }
   });
@@ -328,7 +328,7 @@ describe('SKILL: "`.status` `.value` ... as on a silo handle"', () => {
     render(<C />);
     await waitFor(() => expect(screen.getByTestId("v").textContent).toBe("o1"));
 
-    expect(seen[0]).toEqual({ status: "pending", value: undefined });
+    expect(seen[0]).toEqual({ status: "none", value: undefined });
     expect(seen.at(-1)).toEqual({ status: "success", value: { orderId: "o1" } });
   });
 });

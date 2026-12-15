@@ -15,7 +15,7 @@ describe("useReactiveTask()", () => {
       const task = useReactiveTask((n: number) => Effect.succeed(n * 2));
       return (
         <div>
-          <span data-testid="running">{String(task.isFetching)}</span>
+          <span data-testid="running">{String(task.isPending)}</span>
           <span data-testid="value">{task.status === "success" ? task.value : task.status}</span>
           <button data-testid="run" onClick={() => void task.run(5)} />
         </div>
@@ -24,7 +24,7 @@ describe("useReactiveTask()", () => {
 
     render(<Component />);
     expect(screen.getByTestId("running").textContent).toBe("false");
-    expect(screen.getByTestId("value").textContent).toBe("pending");
+    expect(screen.getByTestId("value").textContent).toBe("none");
 
     await act(async () => {
       screen.getByTestId("run").click();
@@ -76,7 +76,7 @@ describe("useReactiveTask()", () => {
     await act(async () => {
       run = mountedTask.run();
     });
-    expect(getByTestId("value").textContent).toBe("pending");
+    expect(getByTestId("value").textContent).toBe("none");
 
     unmount();
     // Dispose is deferred to a setTimeout so a StrictMode remount can
@@ -84,11 +84,11 @@ describe("useReactiveTask()", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(mountedTask.isFetching).toBe(false);
+    expect(mountedTask.isPending).toBe(false);
     expect(Exit.isInterrupted(await run)).toBe(true);
 
     Effect.runSync(Deferred.succeed(gate, 7));
-    expect(mountedTask.status).toBe("pending");
+    expect(mountedTask.status).toBe("none");
     expect(mountedTask.value).toBeUndefined();
   });
 

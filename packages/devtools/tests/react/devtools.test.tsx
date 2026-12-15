@@ -28,11 +28,11 @@ function makeStoreWithQuery(): DocumentStore<Models, Queries> {
 }
 
 // Build a fake store carrying a hand-crafted devtools bridge so handle states
-// (fetching, errored) can be rendered deterministically without real fetches.
+// (pending, errored) can be rendered deterministically without real fetches.
 function handle(over: Record<string, unknown>): Record<string, unknown> {
   return {
-    status: "pending",
-    isFetching: false,
+    status: "none",
+    isPending: false,
     value: undefined,
     error: undefined,
     fetchedAt: undefined,
@@ -227,13 +227,13 @@ describe("<SupergrainDevtools />", () => {
     expect(container.querySelector(".sgdt-select")!.textContent).toContain("admin");
   });
 
-  it("shows a fetching dot on the collapsed toggle", () => {
+  it("shows a pending dot on the collapsed toggle", () => {
     const { container } = render(
       <SupergrainDevtools
-        store={syntheticStore({ user: [["busy", handle({ isFetching: true })]] })}
+        store={syntheticStore({ user: [["busy", handle({ isPending: true })]] })}
       />,
     );
-    expect(container.querySelector('[data-variant="fetching"]')).toBeTruthy();
+    expect(container.querySelector('[data-variant="pending"]')).toBeTruthy();
   });
 
   it("shows an error dot on the collapsed toggle", () => {
@@ -254,7 +254,7 @@ describe("<SupergrainDevtools />", () => {
           "ok",
           handle({ status: "success", value: { id: "ok", name: "Ada" }, fetchedAt: new Date(0) }),
         ],
-        ["busy", handle({ isFetching: true })],
+        ["busy", handle({ isPending: true })],
         [
           "bad",
           handle({
@@ -271,7 +271,7 @@ describe("<SupergrainDevtools />", () => {
     render(<SupergrainDevtools store={store} initialIsOpen />);
 
     // Status badges for the varied handles.
-    expect(screen.getByText("fetching")).toBeTruthy();
+    expect(screen.getByText("pending")).toBeTruthy();
     expect(screen.getAllByText("success").length).toBeGreaterThan(0);
 
     // Errored entry: both error and last-attempt-error sections.
