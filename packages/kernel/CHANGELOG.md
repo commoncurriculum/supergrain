@@ -1,5 +1,55 @@
 # @supergrain/kernel
 
+## 8.0.0
+
+### Minor Changes
+
+- 53ad508: **One way to tear anything down: `dispose(x)`.**
+
+  `dispose` from `@supergrain/kernel` stops an `effect()`, a husk resource, promise or task, a `createQuery` handle and an `ActivityTracker`. Each of them is also `Disposable`, so `using` works too.
+
+  ```ts
+  import { dispose } from "@supergrain/kernel";
+
+  // before
+  query.destroy();
+  tracker.destroy();
+
+  // after
+  dispose(query);
+  dispose(tracker);
+
+  // or let the block do it
+  using stop = effect(() => console.log(state.count));
+  ```
+
+  What changes for you: `createQuery`'s `destroy()` and `ActivityTracker`'s `destroy()` are removed. Call `dispose(query)` and `dispose(tracker)` instead. husk still re-exports `dispose`.
+
+- 53ad508: **Every async handle now has the same shape: `status`, `value`, `error` and `isPending`.**
+
+  silo documents, queries and `together` handles, `@supergrain/queries`, and husk's `reactivePromise` and `reactiveTask` are all a kernel `Handle<T, E>` now. `status` says how the last finished run ended. `isPending` says whether a run is in flight. They are separate, so a refetch no longer hides the data you already have.
+
+  ```tsx
+  const doc = useDocument("planbook", id);
+
+  // before
+  if (doc.status === "pending") return <Spinner />;
+  if (doc.isFetching) showRefreshing();
+
+  // after
+  if (doc.status === "none") return <Spinner />; // no run has finished yet
+  if (doc.isPending) showRefreshing(); // a run is in flight
+  if (doc.status === "error") showError(doc.error, doc.value); // the last good value is kept
+  ```
+
+  What changes for you:
+
+  - `"pending"` is now `"none"`, and `isFetching` is now `isPending`.
+  - A failed refetch or re-run is now `"error"` and keeps the last good `value`. It used to stay `"success"`.
+  - silo's `HandleStatus` type is now kernel's `OutcomeStatus`. husk's `TaskStatus` and `TaskOutcome` types are gone.
+  - devtools' `siloActivity` returns `{ pending, errored }`.
+  - kernel adds the `Handle<T, E>`, `Outcome<T, E>` and `OutcomeStatus` types (types only, no runtime code).
+
 ## 7.7.0
 
 ## 7.6.2

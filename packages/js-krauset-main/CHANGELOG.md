@@ -1,5 +1,13 @@
 # js-framework-benchmark-react-supergrain-main
 
+## 1.0.15
+
+### Patch Changes
+
+- Updated dependencies [53ad508]
+- Updated dependencies [53ad508]
+  - @supergrain/kernel@8.0.0
+
 ## 1.0.14
 
 ### Patch Changes
