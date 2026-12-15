@@ -79,6 +79,23 @@ describe("computedList", () => {
     expect(query()[0]).toBe(store.tasks[11]);
   });
 
+  it("skips a row added and removed again between two reads", () => {
+    const { store, tasks } = setup();
+    const seen: Array<number> = [];
+    const query = tasks().map((task) => {
+      seen.push(task.id);
+      return task.id;
+    });
+    expect(query()).toHaveLength(12);
+    seen.length = 0;
+    batch(() => {
+      store.tasks.push({ id: 99, ownerId: null, done: false, rank: 0, title: "t99" });
+      store.tasks.pop();
+    });
+    expect(query()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(seen).not.toContain(99);
+  });
+
   it("sorts by several keys and directions", () => {
     const { tasks } = setup();
     const query = tasks()
