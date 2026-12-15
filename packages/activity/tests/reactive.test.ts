@@ -1,4 +1,4 @@
-import { effect } from "@supergrain/kernel";
+import { dispose, effect } from "@supergrain/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTracker, type ActivityStatus } from "../src/activity-tracker";
@@ -23,13 +23,13 @@ describe("ActivityTracker.state", () => {
   it("starts active", () => {
     const tracker = new ActivityTracker();
     expect(tracker.state.status).toBe("active");
-    tracker.destroy();
+    dispose(tracker);
   });
 
   it("re-runs an effect when status transitions", () => {
     const tracker = new ActivityTracker({ idleAfterMs: 1000 });
     const seen: ActivityStatus[] = [];
-    const dispose = effect(() => {
+    const stop = effect(() => {
       seen.push(tracker.state.status);
     });
 
@@ -37,8 +37,8 @@ describe("ActivityTracker.state", () => {
     vi.advanceTimersByTime(1001); // active → idle
     expect(seen).toEqual(["active", "idle"]);
 
-    dispose();
-    tracker.destroy();
+    stop();
+    dispose(tracker);
   });
 
   it("currentDurationMs reports time in the current state", () => {
@@ -52,6 +52,6 @@ describe("ActivityTracker.state", () => {
     expect(tracker.state.status).toBe("idle");
     expect(tracker.currentDurationMs()).toBe(300);
 
-    tracker.destroy();
+    dispose(tracker);
   });
 });

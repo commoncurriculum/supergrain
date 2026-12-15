@@ -1,4 +1,4 @@
-import { effect } from "@supergrain/kernel";
+import { dispose, effect } from "@supergrain/kernel";
 import { AdapterError, createDocumentStore, type DocumentStore } from "@supergrain/silo";
 import { Effect, Schedule } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -78,7 +78,7 @@ describe("createQuery", () => {
     expect(q.lastError).toBeUndefined();
     expect(typeof q.fetchNextPage).toBe("function");
     expect(typeof q.refetch).toBe("function");
-    expect(typeof q.destroy).toBe("function");
+    expect(typeof q[Symbol.dispose]).toBe("function");
   });
 });
 
@@ -141,7 +141,7 @@ describe("refetch", () => {
     await q.refetch();
 
     expect(fetch).toHaveBeenCalledWith("u1", expect.objectContaining({ offset: 0, limit: 50 }));
-    q.destroy();
+    dispose(q);
   });
 
   it("preserves server response order on offset=0 (matches Ember semantics)", async () => {
@@ -403,7 +403,7 @@ describe("reactive bindings on the query handle", () => {
     expect(observedIds).toEqual(["p1"]);
     expect(resultsEffect.mock.calls.length).toBeGreaterThanOrEqual(2);
 
-    q.destroy();
+    dispose(q);
   });
 
   it("an effect tracking q.isFetching toggles on fetch start and resolve", async () => {
@@ -442,7 +442,7 @@ describe("reactive bindings on the query handle", () => {
     await pending;
     expect(fetchingHistory.at(-1)).toBe(false);
 
-    q.destroy();
+    dispose(q);
   });
 
   it("an effect tracking q.error fires when a fetch fails and clears on a successful refetch", async () => {
@@ -478,7 +478,7 @@ describe("reactive bindings on the query handle", () => {
     await q.refetch();
     expect(errorTags.at(-1)).toBeUndefined();
 
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -503,7 +503,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     expect(q.error).toBeInstanceOf(AdapterError);
     expect((q.error as AdapterError)._tag).toBe("AdapterError");
 
-    q.destroy();
+    dispose(q);
   });
 
   it("inherits the store's default retry (no per-query `retry` set)", async () => {
@@ -526,7 +526,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     expect(q.error).toBeUndefined();
     expect(q.value?.results).toEqual([ref("p1", 0)]);
 
-    q.destroy();
+    dispose(q);
   });
 
   it("a per-query `retry` overrides the store default", async () => {
@@ -551,7 +551,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(q.error).toBeInstanceOf(AdapterError);
 
-    q.destroy();
+    dispose(q);
   });
 
   it("retries a failing adapter on the configured Schedule, then succeeds", async () => {
@@ -585,7 +585,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     expect(q.error).toBeUndefined();
     expect(q.value?.results).toEqual([ref("p1", 0)]);
 
-    q.destroy();
+    dispose(q);
   });
 
   it("surfaces the failure once the Schedule is exhausted", async () => {
@@ -609,7 +609,7 @@ describe("retry (Schedule) — same engine as ModelConfig.retry", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(q.error).toBeInstanceOf(AdapterError);
 
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -665,7 +665,7 @@ describe("subscribe hook", () => {
       "u1",
       expect.objectContaining({ offset: 0, limit: 200 }),
     );
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -673,7 +673,7 @@ describe("subscribe hook", () => {
 // Destroy
 // =============================================================================
 
-describe("destroy", () => {
+describe("dispose", () => {
   it("calls the subscriber's unsubscribe", () => {
     const store = makeStore();
     const { adapter } = makeAdapter();
@@ -681,7 +681,7 @@ describe("destroy", () => {
     const subscribe = vi.fn(() => unsub);
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1", subscribe });
-    q.destroy();
+    dispose(q);
 
     expect(unsub).toHaveBeenCalledTimes(1);
   });
@@ -703,18 +703,18 @@ describe("destroy", () => {
       retry: Schedule.recurs(3),
     });
 
-    // Don't await: destroy mid-run interrupts the retry loop.
+    // Don't await: disposing mid-run interrupts the retry loop.
     const pending = q.refetch();
-    q.destroy();
+    dispose(q);
     await pending;
 
     const callsAtDestroy = fetch.mock.calls.length;
     await new Promise((r) => setTimeout(r, 0));
-    // No further attempts after destroy interrupted the run.
+    // No further attempts after dispose interrupted the run.
     expect(fetch.mock.calls.length).toBe(callsAtDestroy);
   });
 
-  it("aborts the in-flight adapter signal on destroy", async () => {
+  it("aborts the in-flight adapter signal on dispose", async () => {
     const store = makeStore();
     let aborted = false;
     const adapter: QueryAdapter<PlanbookRef> = {
@@ -731,14 +731,14 @@ describe("destroy", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     const pending = q.refetch();
-    q.destroy();
+    dispose(q);
     await pending;
     await new Promise((r) => setTimeout(r, 0));
 
     expect(aborted).toBe(true);
   });
 
-  it("ignores a fetch that resolves after destroy()", async () => {
+  it("ignores a fetch that resolves after dispose", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
 
@@ -757,7 +757,7 @@ describe("destroy", () => {
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
     const pending = q.refetch();
-    q.destroy();
+    dispose(q);
 
     resolveFetch({
       data: { results: [ref("p1", 0)] },
@@ -768,13 +768,13 @@ describe("destroy", () => {
     expect(store.findInMemory("planbooks_for_user", "u1")).toBeUndefined();
   });
 
-  it("ignores isFetching after a fetch rejects following destroy()", async () => {
+  it("ignores isFetching after a fetch rejects following dispose", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
 
     // `Effect.promise` surfaces a rejection as a *defect*, so `Effect.either`
     // does not absorb it — `runPromise` rejects and the failure lands in the
-    // `catch` block, exercising its `destroyed` guard.
+    // `catch` block, exercising its `disposed` guard.
     let rejectFetch!: (error: Error) => void;
     fetch.mockImplementationOnce(() =>
       Effect.promise(
@@ -789,11 +789,11 @@ describe("destroy", () => {
     const pending = q.refetch();
 
     // The engine starts the adapter on a fiber tick (the overall `deadline`
-    // races it), so wait for the invocation before destroying.
+    // races it), so wait for the invocation before disposing.
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-    q.destroy();
+    dispose(q);
 
-    rejectFetch(new Error("post-destroy-failure"));
+    rejectFetch(new Error("post-dispose-failure"));
     await pending.catch(() => {});
 
     expect(q.isFetching).toBe(false);
@@ -801,12 +801,12 @@ describe("destroy", () => {
 });
 
 describe("failure handling", () => {
-  it("does not fetch after destroy()", async () => {
+  it("does not fetch after dispose", async () => {
     const store = makeStore();
     const { adapter, fetch } = makeAdapter();
 
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
-    q.destroy();
+    dispose(q);
 
     await q.refetch();
 
@@ -840,7 +840,7 @@ describe("failure handling", () => {
 
     await q.fetchNextPage();
     expect(q.value?.results[2]).toEqual(ref("p3", 2));
-    q.destroy();
+    dispose(q);
   });
 
   it("surfaces a non-AdapterError Effect failure as-is (store-consistent)", async () => {
@@ -856,7 +856,7 @@ describe("failure handling", () => {
     await q.refetch();
 
     expect(q.error).toBe("plain string error");
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -879,7 +879,7 @@ describe("Promise-first adapter boundary", () => {
 
     expect(q.value?.results).toEqual([ref("p1", 0)]);
     expect(q.value?.nextOffset).toBe(1);
-    q.destroy();
+    dispose(q);
   });
 
   it("wraps a Promise rejection into an AdapterError (cause preserved)", async () => {
@@ -901,7 +901,7 @@ describe("Promise-first adapter boundary", () => {
 
     expect(q.error).toBeInstanceOf(AdapterError);
     expect((q.error as AdapterError).cause).toBe(boom);
-    q.destroy();
+    dispose(q);
   });
 
   it("passes an AdapterError rejection through untouched (not re-wrapped)", async () => {
@@ -925,7 +925,7 @@ describe("Promise-first adapter boundary", () => {
 
     // The boundary preserves a pre-built AdapterError instead of wrapping it again.
     expect(q.error).toBe(adapterErr);
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -1182,7 +1182,7 @@ describe("single-flight supersession corners", () => {
     expect(q.value?.results).toEqual([ref("v2", 0)]);
   });
 
-  it("fetchNextPage waiting on an in-flight fetch bails out when destroy() lands first", async () => {
+  it("fetchNextPage waiting on an in-flight fetch bails out when dispose lands first", async () => {
     const store = makeStore();
     const { adapter, fetch, pending } = makeDeferredAdapter();
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
@@ -1194,8 +1194,8 @@ describe("single-flight supersession corners", () => {
     await tick();
 
     // Destroy while the next page is queued: the wait ends (the run aborts),
-    // and the queued page must not start a fetch on a destroyed query.
-    q.destroy();
+    // and the queued page must not start a fetch on a disposed query.
+    dispose(q);
     await first;
     await nextPage;
 
@@ -1233,7 +1233,7 @@ describe("silo handle lifecycle", () => {
     expect(q.status).toBe("success");
     expect(q.value?.results).toEqual([ref("p1", 0)]);
     expect(q.error).toBe(boom);
-    q.destroy();
+    dispose(q);
   });
 });
 
@@ -1255,7 +1255,7 @@ describe("page state already in the store", () => {
     expect(q.status).toBe("success");
     expect(q.value?.results).toEqual([ref("p1", 0)]);
     expect(fetch).not.toHaveBeenCalled();
-    q.destroy();
+    dispose(q);
   });
 
   it("a page another handle commits reaches every handle on the same slot", async () => {
@@ -1271,8 +1271,8 @@ describe("page state already in the store", () => {
 
     expect(b.status).toBe("success");
     expect(b.value?.results).toEqual([ref("p1", 0)]);
-    a.destroy();
-    b.destroy();
+    dispose(a);
+    dispose(b);
   });
 
   it("clearing the store's memory clears the query like a document handle", async () => {
@@ -1288,14 +1288,14 @@ describe("page state already in the store", () => {
 
     expect(q.value).toBeUndefined();
     expect(q.status).toBe("pending");
-    q.destroy();
+    dispose(q);
   });
 
-  it("a destroyed query stops following the slot", () => {
+  it("a disposed query stops following the slot", () => {
     const store = makeStore();
     const { adapter } = makeAdapter();
     const q = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
-    q.destroy();
+    dispose(q);
 
     store.insertDocument("planbooks_for_user", page);
 
@@ -1314,6 +1314,6 @@ describe("page state already in the store", () => {
     store.insertDocument("planbooks_for_user", page);
 
     expect(q!.value?.results).toEqual([ref("p1", 0)]);
-    q!.destroy();
+    dispose(q!);
   });
 });

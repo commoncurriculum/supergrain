@@ -7,7 +7,7 @@ description: Write React state, derived values, side effects, lists, and writes 
 
 Do not use `useState` or `useEffect`. They are not the default here and they are not a fallback — every case they cover has a primitive below, so reaching for one means you have not found the right primitive yet.
 
-- `@supergrain/kernel` — `createReactive`, `computed`, `stableComputed`, `effect`, `batch`; `/react` — `tracked`, `useReactive`, `useComputed`, `useSignalEffect`, `createStoreContext`, `For`
+- `@supergrain/kernel` — `createReactive`, `computed`, `stableComputed`, `effect`, `dispose`, `batch`; `/react` — `tracked`, `useReactive`, `useComputed`, `useSignalEffect`, `createStoreContext`, `For`
 - `@supergrain/husk` — `defineResource`, `dispose`; `/react` — `useResource`, `useReactivePromise`, `useReactiveTask`, `modifier`, `useModifier`
 - `@supergrain/mill` — `update`, `UpdateOperations`
 
