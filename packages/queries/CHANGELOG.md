@@ -1,5 +1,92 @@
 # @supergrain/queries
 
+## 8.0.0
+
+### Major Changes
+
+- 53ad508: **One way to tear anything down: `dispose(x)`.**
+
+  `dispose` from `@supergrain/kernel` stops an `effect()`, a husk resource, promise or task, a `createQuery` handle and an `ActivityTracker`. Each of them is also `Disposable`, so `using` works too.
+
+  ```ts
+  import { dispose } from "@supergrain/kernel";
+
+  // before
+  query.destroy();
+  tracker.destroy();
+
+  // after
+  dispose(query);
+  dispose(tracker);
+
+  // or let the block do it
+  using stop = effect(() => console.log(state.count));
+  ```
+
+  What changes for you: `createQuery`'s `destroy()` and `ActivityTracker`'s `destroy()` are removed. Call `dispose(query)` and `dispose(tracker)` instead. husk still re-exports `dispose`.
+
+- 53ad508: **Every async handle now has the same shape: `status`, `value`, `error` and `isPending`.**
+
+  silo documents, queries and `together` handles, `@supergrain/queries`, and husk's `reactivePromise` and `reactiveTask` are all a kernel `Handle<T, E>` now. `status` says how the last finished run ended. `isPending` says whether a run is in flight. They are separate, so a refetch no longer hides the data you already have.
+
+  ```tsx
+  const doc = useDocument("planbook", id);
+
+  // before
+  if (doc.status === "pending") return <Spinner />;
+  if (doc.isFetching) showRefreshing();
+
+  // after
+  if (doc.status === "none") return <Spinner />; // no run has finished yet
+  if (doc.isPending) showRefreshing(); // a run is in flight
+  if (doc.status === "error") showError(doc.error, doc.value); // the last good value is kept
+  ```
+
+  What changes for you:
+
+  - `"pending"` is now `"none"`, and `isFetching` is now `isPending`.
+  - A failed refetch or re-run is now `"error"` and keeps the last good `value`. It used to stay `"success"`.
+  - silo's `HandleStatus` type is now kernel's `OutcomeStatus`. husk's `TaskStatus` and `TaskOutcome` types are gone.
+  - devtools' `siloActivity` returns `{ pending, errored }`.
+  - kernel adds the `Handle<T, E>`, `Outcome<T, E>` and `OutcomeStatus` types (types only, no runtime code).
+
+- 53ad508: **`reactivePromise` and `createQuery` use the same fields as a silo handle.**
+
+  `reactivePromise` / `useReactivePromise` drop `data` and five booleans for the shared handle fields. `createQuery` now returns a silo `DocumentHandle` over `{ results, nextOffset }`, plus `fetchNextPage()` and `refetch()`.
+
+  ```tsx
+  // reactivePromise, before
+  {
+    user.data && <UserCard user={user.data} />;
+  }
+  if (user.isRejected) showError(user.error);
+
+  // after
+  {
+    user.status === "success" && <UserCard user={user.value} />;
+  }
+  if (user.status === "error") showError(user.error);
+
+  // createQuery, before
+  query.results;
+
+  // after
+  query.value?.results;
+  query.value?.nextOffset;
+  ```
+
+  What changes for you:
+
+  - `reactivePromise`: `status` (`"none" | "success" | "error"`), `value`, `error`, `isPending` and `promise` replace `data`, `isPending`, `isResolved`, `isRejected`, `isSettled` and `isReady`. `promise` resolves on the first success and is reused across reruns.
+  - `createQuery`: read `query.value?.results` instead of `query.results`.
+
+### Patch Changes
+
+- Updated dependencies [53ad508]
+- Updated dependencies [53ad508]
+  - @supergrain/kernel@8.0.0
+  - @supergrain/silo@8.0.0
+
 ## 7.7.0
 
 ### Patch Changes

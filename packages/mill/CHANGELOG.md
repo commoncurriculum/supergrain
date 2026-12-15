@@ -1,5 +1,13 @@
 # @supergrain/mill
 
+## 8.0.0
+
+### Patch Changes
+
+- Updated dependencies [53ad508]
+- Updated dependencies [53ad508]
+  - @supergrain/kernel@8.0.0
+
 ## 7.7.0
 
 ### Patch Changes
