@@ -33,8 +33,8 @@ setupFakeTimers();
  * settle. `retry`/`timeout` resolve on the Effect runtime's own clock, so we
  * run timers and microtasks until the handle stops fetching.
  */
-async function settle(handle: { isFetching: boolean }): Promise<void> {
-  for (let i = 0; i < 50 && (i === 0 || handle.isFetching); i++) {
+async function settle(handle: { isPending: boolean }): Promise<void> {
+  for (let i = 0; i < 50 && (i === 0 || handle.isPending); i++) {
     await vi.advanceTimersByTimeAsync(20);
   }
 }
@@ -850,7 +850,7 @@ describe("synchronously-throwing adapters", () => {
 
     expect(handle.error).toBeInstanceOf(AdapterError);
     expect(handle.status).toBe("error");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
   });
 
   it("does not interrupt sibling chunks queued in the same batch window", async () => {
@@ -943,7 +943,7 @@ describe("defect safety net (settleChunk)", () => {
     // throw fail the drain.
     let threw = false;
     const dispose = effect(() => {
-      if (!handle.isFetching && !threw) {
+      if (!handle.isPending && !threw) {
         threw = true;
         throw new Error("subscriber bug");
       }
@@ -980,7 +980,7 @@ describe("defect safety net (settleChunk)", () => {
 
     expect(dead.error).toBeInstanceOf(AdapterError);
     expect((dead.error as AdapterError).reason).toBe("defect");
-    expect(dead.isFetching).toBe(false);
+    expect(dead.isPending).toBe(false);
     // The defect neither failed the drain nor interrupted the sibling chunk.
     expect(healthy.value).toEqual({ id: "2", name: "B" });
     // Reported exactly once, for the whole chunk.
@@ -1049,7 +1049,7 @@ describe("isolateFailures under the built-in default retry", () => {
 
     // boundedDefaultRetry: jittered fib backoff of ~1s + 1s + 2s before the
     // terminal failure, then bisection rounds — drive fake time well past it.
-    for (let i = 0; i < 60 && (i === 0 || hBad.isFetching); i++) {
+    for (let i = 0; i < 60 && (i === 0 || hBad.isPending); i++) {
       await vi.advanceTimersByTimeAsync(250);
     }
     await hBad.promise?.catch(() => {});
@@ -1131,7 +1131,7 @@ describe("maxConcurrency during retry backoff", () => {
     expect(completed[0]).toBe("fast");
     expect(fast.value).toEqual({ id: "fast", name: "fast" });
 
-    for (let i = 0; i < 10 && slow.isFetching; i++) {
+    for (let i = 0; i < 10 && slow.isPending; i++) {
       await vi.advanceTimersByTimeAsync(200);
     }
     expect(slow.value).toEqual({ id: "slow", name: "slow" });
@@ -1147,14 +1147,14 @@ describe("defaultDeadline — the infinite default retry always terminates", () 
     });
 
     const handle = store.find("user", "1");
-    for (let i = 0; i < 16 && (i === 0 || handle.isFetching); i++) {
+    for (let i = 0; i < 16 && (i === 0 || handle.isPending); i++) {
       await vi.advanceTimersByTimeAsync(10_000);
     }
     await handle.promise?.catch(() => {});
 
     expect(handle.error).toBeInstanceOf(AdapterError);
     expect((handle.error as AdapterError).reason).toBe("deadline");
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.status).toBe("error");
   });
 
@@ -1170,7 +1170,7 @@ describe("defaultDeadline — the infinite default retry always terminates", () 
     }
 
     // Well past the 2-minute default: still in flight, no terminal error.
-    expect(handle.isFetching).toBe(true);
+    expect(handle.isPending).toBe(true);
     expect(handle.error).toBeUndefined();
   });
 });
@@ -1306,7 +1306,7 @@ describe("isolateFailures honors an explicitly configured defaultRetry", () => {
 
     const h1 = store.find("user", "1");
     const h2 = store.find("user", "2");
-    for (let i = 0; i < 120 && (i === 0 || h1.isFetching || h2.isFetching); i++) {
+    for (let i = 0; i < 120 && (i === 0 || h1.isPending || h2.isPending); i++) {
       await vi.advanceTimersByTimeAsync(250);
     }
     await h1.promise?.catch(() => {});
@@ -1356,8 +1356,8 @@ describe("isolateFailures × deadline budget", () => {
     // ≈ 215ms. A fresh per-half budget would keep the halves hanging to ~365ms.
     await vi.advanceTimersByTimeAsync(300);
 
-    expect(h1.isFetching).toBe(false);
-    expect(h2.isFetching).toBe(false);
+    expect(h1.isPending).toBe(false);
+    expect(h2.isPending).toBe(false);
     expect((h1.error as AdapterError).reason).toBe("deadline");
     expect((h2.error as AdapterError).reason).toBe("deadline");
     await h1.promise?.catch(() => {});

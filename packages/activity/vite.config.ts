@@ -18,7 +18,7 @@ export default defineConfig({
       formats: ["es", "cjs"],
     },
     rollupOptions: {
-      external: ["xstate", "@supergrain/kernel", "alien-signals"],
+      external: ["xstate", "@supergrain/kernel", "@supergrain/kernel/internal", "alien-signals"],
       output: [
         {
           format: "es",

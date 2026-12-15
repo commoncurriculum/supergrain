@@ -502,7 +502,7 @@ describe("Finder empty queues and orphaned handles", () => {
   it("fails loudly when a queued query has no query adapter configured", async () => {
     // `store.findQuery` validates the type before enqueueing, so a queued query
     // without a config means a silo bug — the drain surfaces it instead of
-    // silently stranding the handles on `isFetching`.
+    // silently stranding the handles on `isPending`.
     const finder = new Finder<TestTypes>(
       {
         retry: Schedule.recurs(0),
@@ -523,7 +523,7 @@ describe("Finder empty queues and orphaned handles", () => {
   it("fails loudly when a queued document has no model configured", async () => {
     // `store.find` validates the type before enqueueing, so a queued document
     // without a config means a silo bug — the drain surfaces it instead of
-    // silently stranding the handles on `isFetching`.
+    // silently stranding the handles on `isPending`.
     const finder = new Finder<TestTypes>(
       {
         retry: Schedule.recurs(0),
@@ -544,9 +544,9 @@ describe("Finder empty queues and orphaned handles", () => {
   // Helpers shared by the "handle removed mid-flight" scenarios below.
   function pendingHandle(): InternalHandle {
     const handle = makeIdleHandle();
-    // A fetch is in flight: no value yet, isFetching true, with resolver
+    // A fetch is in flight: no value yet, isPending true, with resolver
     // spies so we can assert they're never invoked once the handle is orphaned.
-    handle.isFetching = true;
+    handle.isPending = true;
     handle.resolve = vi.fn<(v: unknown) => void>();
     handle.reject = vi.fn<(e: unknown) => void>();
     return handle;
@@ -555,7 +555,7 @@ describe("Finder empty queues and orphaned handles", () => {
   function expectUntouched(handle: InternalHandle): void {
     expect(handle.value).toBeUndefined();
     expect(handle.error).toBeUndefined();
-    expect(handle.isFetching).toBe(true);
+    expect(handle.isPending).toBe(true);
     expect(handle.resolve).not.toHaveBeenCalled();
     expect(handle.reject).not.toHaveBeenCalled();
   }
@@ -730,7 +730,7 @@ describe("Finder empty queues and orphaned handles", () => {
 
     // The surviving handle fails with the ProcessorError; the orphan is untouched.
     expect(survivingHandle.error?._tag).toBe("ProcessorError");
-    expect(survivingHandle.isFetching).toBe(false);
+    expect(survivingHandle.isPending).toBe(false);
     expectUntouched(droppedHandle);
   });
 });

@@ -147,7 +147,7 @@ export function useHasMany<Model extends WithRelationships, RelName extends HasM
  * appear for each still-loading card, or where one failed card shouldn't
  * prevent the others from rendering.
  *
- * Each handle has its own independent `value` / `error` / `isFetching` and
+ * Each handle has its own independent `value` / `error` / `isPending` and
  * `promise`. Fetching across the array is still batched into a single
  * `adapter.find(ids)` call by the internal finder — individual handles don't
  * mean individual network requests.

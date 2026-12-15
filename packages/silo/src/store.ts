@@ -2,7 +2,7 @@ import type { StoreHooks } from "./hooks";
 import type { QueryConfig, QueryHandle, QueryTypes } from "./queries";
 import type { Effect } from "effect";
 
-import { batch, createReactive, unwrap } from "@supergrain/kernel";
+import { batch, createReactive, type Handle, unwrap } from "@supergrain/kernel";
 import { getActiveSub, setActiveSub } from "@supergrain/kernel/internal";
 
 import { attachSiloDevtools } from "./devtools";
@@ -101,17 +101,6 @@ export type RegisteredTypes = TypeRegistry extends { types: infer T extends Docu
 // =============================================================================
 
 /**
- * Coarse lifecycle convenience, derived from the orthogonal fields:
- * - `success` — a `value` has loaded (even if a later refetch errored).
- * - `error`   — the first load failed and there is still no `value`.
- * - `pending` — no `value` and no first-load error yet.
- *
- * `status` never contradicts the fields and does not narrow `value`; branch on
- * `value` / `error` / `isFetching` directly when you need the full picture.
- */
-export type HandleStatus = "pending" | "success" | "error";
-
-/**
  * Stable Promise for use with React 19's `use()`. Present once a fetch has
  * started. Resolves on first successful load (reused across refetches);
  * rejects once if the first fetch errors; an `insertDocument` after a
@@ -121,59 +110,31 @@ export type HandleStatus = "pending" | "success" | "error";
 export type HandlePromise<T> = Promise<T> | undefined;
 
 /**
- * Reactive handle for a single document — a `status`-discriminated union over
- * flat, orthogonal fields. Narrowing on `status` (or on `value !== undefined`)
- * refines `value` to `T`; `error` and `value` coexist in `success` so a stale
- * value and a fresh refetch error don't clobber each other.
+ * Reactive handle for a single document: kernel's `Handle` (`status`, `value`,
+ * `error`, `isPending`) plus fetch bookkeeping. `status` is how the last
+ * finished fetch ended; a failed refetch is `"error"` and keeps the last good
+ * `value`.
  *
  * Backed by a single stable reactive object: `store.find("user", "1")` returns
  * the same handle every call, and each field is tracked independently — a
  * component reading only `value` does not re-render when a background refetch
- * toggles `isFetching`. `status` stays `"success"` across a refetch, so
- * narrowing on it doesn't add re-renders.
+ * toggles `isPending`.
  *
  * @example
  * ```tsx
  * const u = useDocument("user", id);
- * if (u.status === "error") return <ErrorPage e={u.error} />;
- * if (u.status === "pending") return <Spinner />;
- * return <Card user={u.value} busy={u.isFetching} warn={u.error} />; // value: T
+ * if (u.value === undefined) return u.status === "error" ? <ErrorPage e={u.error} /> : <Spinner />;
+ * return <Card user={u.value} busy={u.isPending} warn={u.error} />;
  * ```
  */
-export type DocumentHandle<T, E = SiloError> =
-  | {
-      readonly status: "pending";
-      readonly value: undefined;
-      readonly error: undefined;
-      readonly isFetching: boolean;
-      readonly fetchedAt: undefined;
-      /** Failed attempts in the current fetch cycle (0 until one fails). */
-      readonly failureCount: number;
-      /** The latest attempt's error while retrying — visible before the fetch gives up. */
-      readonly lastError: E | undefined;
-      readonly promise: HandlePromise<T>;
-    }
-  | {
-      readonly status: "success";
-      readonly value: T;
-      /** A later refetch may have failed; the stale `value` is still here. */
-      readonly error: E | undefined;
-      readonly isFetching: boolean;
-      readonly fetchedAt: Date;
-      readonly failureCount: number;
-      readonly lastError: E | undefined;
-      readonly promise: HandlePromise<T>;
-    }
-  | {
-      readonly status: "error";
-      readonly value: undefined;
-      readonly error: E;
-      readonly isFetching: boolean;
-      readonly fetchedAt: undefined;
-      readonly failureCount: number;
-      readonly lastError: E | undefined;
-      readonly promise: HandlePromise<T>;
-    };
+export type DocumentHandle<T, E = SiloError> = Handle<T, E> & {
+  readonly fetchedAt: Date | undefined;
+  /** Failed attempts in the current fetch cycle (0 until one fails). */
+  readonly failureCount: number;
+  /** The latest attempt's error while retrying — visible before the fetch gives up. */
+  readonly lastError: E | undefined;
+  readonly promise: HandlePromise<T>;
+};
 
 // The all-or-nothing batch view over these handles — `DocumentsTogetherHandle`
 // and its aggregation machinery — lives in ./together.
@@ -514,11 +475,11 @@ export interface StoreAdapterRunOptions extends AdapterOptionOverrides {
 export const IDLE_HANDLE: DocumentHandle<unknown> = Object.freeze({
   value: undefined,
   error: undefined,
-  isFetching: false,
+  isPending: false,
   fetchedAt: undefined,
   failureCount: 0,
   lastError: undefined,
-  status: "pending" as const,
+  status: "none" as const,
   promise: undefined,
 });
 
@@ -545,13 +506,13 @@ function getOrCreateHandle(bucket: Map<string, InternalHandle>, key: string): In
  * The gate is bookkeeping, not data the caller asked to observe — read it
  * UNTRACKED via the raw target (the same pattern `applyEvent` uses), so a
  * tracked render calling `find`/`findQuery` doesn't get subscribed to
- * `isFetching`/`error` it never reads. Otherwise a `value`-only reader would
- * re-render whenever a background refetch toggles `isFetching`, breaking the
+ * `isPending`/`error` it never reads. Otherwise a `value`-only reader would
+ * re-render whenever a background refetch toggles `isPending`, breaking the
  * per-field contract documented on `DocumentHandle`.
  */
 function needsFetch(handle: InternalHandle): boolean {
   const raw = unwrap(handle);
-  return !raw.isFetching && raw.value === undefined && raw.error === undefined;
+  return !raw.isPending && raw.value === undefined && raw.error === undefined;
 }
 
 export function createDocumentStore<

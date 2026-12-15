@@ -25,6 +25,7 @@ pnpm add @supergrain/queries @supergrain/silo @supergrain/kernel effect
 A query result is stored as one `(type, id)` slot whose value is a `QueryModel` — the accumulated `results` plus the next-page cursor. Declare that slot in your store's `DocumentTypes`, then drive it with `createQuery`.
 
 ```ts
+import { dispose } from "@supergrain/kernel";
 import { createDocumentStore, type DocumentStore } from "@supergrain/silo";
 import { createQuery, type QueryAdapter, type QueryModel } from "@supergrain/queries";
 
@@ -67,7 +68,7 @@ const store: DocumentStore<Models> = createDocumentStore<Models>({
 // The adapter pages the resource. Return a Promise (a rejection becomes an
 // AdapterError) or an Effect to own the failure channel. `signal` aborts when the
 // run is interrupted — a timeout fires, a retry abandons the prior attempt, or the
-// query is destroyed / superseded.
+// query is disposed / superseded.
 const adapter: QueryAdapter<PlanbookRef> = {
   fetch: (userId, { offset, limit, signal }) =>
     fetch(`/api/users/${userId}/planbooks?offset=${offset}&limit=${limit}`, { signal }).then((r) =>
@@ -78,12 +79,13 @@ const adapter: QueryAdapter<PlanbookRef> = {
 const query = createQuery({ store, adapter, type: "planbooks_for_user", id: "u1" });
 
 await query.refetch(); // fetch page 0
-query.results; // PlanbookRef[] — reactive, lives in the store
-query.nextOffset; // number | null
+query.status; // "none" | "success" | "error", as on a silo handle
+query.value?.results; // PlanbookRef[] — reactive, lives in the store
+query.value?.nextOffset; // number | null
 
-if (query.nextOffset !== null) await query.fetchNextPage(); // merge the next page
+if (query.value?.nextOffset != null) await query.fetchNextPage(); // merge the next page
 
-query.destroy(); // interrupt any in-flight fetch and unsubscribe
+dispose(query); // interrupt any in-flight fetch and unsubscribe; or bind it with `using`
 ```
 
 The adapter resolves a fixed **response envelope**:
@@ -100,10 +102,11 @@ Each `included` item must carry its own `type` and `id`; the query inserts it in
 
 ### In React
 
-`createQuery` is framework-agnostic, but its fields are reactive, so read them inside a `tracked()` component and they drive fine-grained re-renders. Create the query once and destroy it on unmount:
+`createQuery` is framework-agnostic, but its fields are reactive, so read them inside a `tracked()` component and they drive fine-grained re-renders. Create the query once and dispose it on unmount:
 
 ```tsx
 import { useEffect, useMemo } from "react";
+import { dispose } from "@supergrain/kernel";
 import { tracked } from "@supergrain/kernel/react";
 import { createQuery } from "@supergrain/queries";
 import { useDocumentStore } from "./store"; // from createDocumentStoreContext
@@ -117,19 +120,19 @@ const PlanbookList = tracked(({ userId }: { userId: string }) => {
 
   useEffect(() => {
     query.refetch();
-    return () => query.destroy();
+    return () => dispose(query);
   }, [query]);
 
   return (
     <>
       <ul>
-        {query.results.map((r) => (
+        {query.value?.results.map((r) => (
           <li key={r.id}>{r.id}</li>
         ))}
       </ul>
-      {query.nextOffset !== null && (
-        <button disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
-          {query.isFetching ? "Loading…" : "Load more"}
+      {query.value?.nextOffset != null && (
+        <button disabled={query.isPending} onClick={() => query.fetchNextPage()}>
+          {query.isPending ? "Loading…" : "Load more"}
         </button>
       )}
     </>
@@ -170,7 +173,7 @@ Every failed attempt (and a terminal failure) reports to the store's `onError` s
 
 ### Live subscription
 
-Pass a `subscribe` hook — typically wrapping your socket transport. It's called once on init with `(type, id, onInvalidate)` and must return an unsubscribe function (invoked by `destroy()`). Call `onInvalidate` whenever the server signals the results are stale; the query refetches from offset 0.
+Pass a `subscribe` hook — typically wrapping your socket transport. It's called once on init with `(type, id, onInvalidate)` and must return an unsubscribe function (invoked by `dispose(query)`). Call `onInvalidate` whenever the server signals the results are stale; the query refetches from offset 0.
 
 ```ts
 createQuery({
@@ -187,7 +190,7 @@ createQuery({
 
 ### Single-flight
 
-A new `refetch()` (or `destroy()`) interrupts any in-flight fetch — its adapter `signal` aborts — so overlapping requests can't race to write the store. `fetchNextPage()` instead waits for an in-flight fetch (superseding it would silently drop a fresher page 0 and merge the next page onto stale results), then reads `nextOffset` from what actually landed. A superseded run's returned promise follows its replacement, so `await refetch()` always reflects the state the query settled into.
+A new `refetch()` (or `dispose(query)`) interrupts any in-flight fetch — its adapter `signal` aborts — so overlapping requests can't race to write the store. `fetchNextPage()` instead waits for an in-flight fetch (superseding it would silently drop a fresher page 0 and merge the next page onto stale results), then reads `nextOffset` from what actually landed. A superseded run's returned promise follows its replacement, so `await refetch()` always reflects the state the query settled into.
 
 ## API
 
@@ -207,17 +210,14 @@ A new `refetch()` (or `destroy()`) interrupts any in-flight fetch — its adapte
 
 ### `Query<T>`
 
-The reactive handle returned by `createQuery`:
+A silo `DocumentHandle` over the stored page state, plus paging. Every field moves exactly as on a document handle (`status`, `value`, `error`, `isPending`, `fetchedAt`, `failureCount`, `lastError`, `promise`):
 
-- `results: Array<T>` — accumulated page items (reactive; read from the store).
-- `nextOffset: number | null` — cursor for the next page, `null` when exhausted.
-- `isFetching: boolean` — a fetch is in flight.
-- `error: SiloError | undefined` — the last settled fetch's typed failure. Like a silo handle, a previous error stays visible while a refetch is in flight; it clears (or is replaced) when the fetch settles.
-- `failureCount: number` — failed attempts in the current fetch cycle, reset to 0 on success.
-- `lastError: SiloError | undefined` — the latest attempt's error while retrying.
+- `value: { results: Array<T>; nextOffset: number | null } | undefined` — `undefined` until the first page lands; then the accumulated page items and the cursor for the next page (`null` when exhausted). A failed refetch keeps it.
+- `status` — how the last fetch ended: `"none"` until one has, then `"success"` or `"error"` (a failed refetch keeps `value`).
+- `error: SiloError | undefined` — the last settled fetch's typed failure.
 - `fetchNextPage(): Promise<void>` — fetch + merge the next page using the stored `nextOffset` (or 0).
 - `refetch(): Promise<void>` — refetch from offset 0, replacing the results array.
-- `destroy(): void` — interrupt any in-flight fetch (aborting its adapter `signal`) and unsubscribe.
+- `[Symbol.dispose]()` — the handle is `Disposable`: `dispose(query)` from `@supergrain/kernel`, or a `using` declaration, interrupts any in-flight fetch (aborting its adapter `signal`) and unsubscribes.
 
 ### Types
 

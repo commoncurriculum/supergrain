@@ -21,6 +21,6 @@ export { profileSignalWrite } from "./profiler";
 // from `@supergrain/kernel` instead.
 export { startBatch, endBatch, getActiveSub, setActiveSub } from "alien-signals";
 
-// Attaches a `[Symbol.dispose]` to an object so it works with `using`. Used by
-// husk to make resources `Disposable`.
+// Registers what `dispose(target)` runs and attaches it as `[Symbol.dispose]`.
+// Used by husk, queries and activity so their objects work with `dispose` and `using`.
 export { makeDisposable } from "./disposable";

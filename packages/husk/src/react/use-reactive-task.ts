@@ -1,9 +1,9 @@
 import type { Effect } from "effect";
 
+import { dispose } from "@supergrain/kernel";
 import { useDisposeOnUnmount } from "@supergrain/kernel/react";
 import { useMemo, useRef } from "react";
 
-import { dispose } from "../resource";
 import { reactiveTask, type ReactiveTask } from "../task";
 
 /**
@@ -17,7 +17,7 @@ import { reactiveTask, type ReactiveTask } from "../task";
  * const EditForm = tracked(({ id }: { id: string }) => {
  *   const save = useReactiveTask((name: string) => renameUser(id, name));
  *   return (
- *     <button onClick={() => save.run(draftName)} disabled={save.isFetching}>
+ *     <button onClick={() => save.run(draftName)} disabled={save.isPending}>
  *       Save
  *     </button>
  *   );

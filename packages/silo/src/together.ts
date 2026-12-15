@@ -1,7 +1,7 @@
 import type { SiloError } from "./errors";
 import type { DocumentHandle, HandlePromise } from "./store";
 
-import { computed, stableComputed } from "@supergrain/kernel";
+import { computed, type Handle, type OutcomeStatus, stableComputed } from "@supergrain/kernel";
 
 // =============================================================================
 // DocumentsTogetherHandle — the all-or-nothing view over a batch of documents.
@@ -12,20 +12,17 @@ import { computed, stableComputed } from "@supergrain/kernel";
 /**
  * All-or-nothing handle for a batch of documents of one type, queried by id —
  * what `findDocumentsTogether` / `useDocumentsTogether` return. It settles as a
- * unit: `pending` until every requested document has loaded, `success` (with
- * `value` = all documents in id order) once they all have, `error` if any of
- * them failed (terminal, like `Promise.all`).
+ * unit: `value` holds all documents in id order once every one has a value;
+ * `status` is `"error"` if any document's last fetch failed (the first such
+ * error is `error`), otherwise `"success"` once all have loaded and `"none"`
+ * before that. `isPending` is true while any document is fetching.
  *
  * For the per-document view — one independent handle each, settling on its own —
  * use `findDocumentsIndividually` / `useDocumentsIndividually` instead.
  *
- * A `status`-discriminated union (like {@link DocumentHandle}): narrowing on
- * `status` refines `value` — `"success"` gives `value: T[]`, the others give
- * `value: undefined`. `isFetching` and `promise` are orthogonal and present on
- * every arm. Reactive via getters (kernel `computed`s) over the underlying
- * handles, so reading a field subscribes the caller to just that derived value;
- * a handle change that leaves the field unchanged doesn't re-fire (e.g. one of
- * three pending handles resolving keeps `status` `"pending"`). Not stable across
+ * Reactive via getters (kernel `computed`s) over the underlying handles, so
+ * reading a field subscribes the caller to just that derived value; a handle
+ * change that leaves the field unchanged doesn't re-fire. Not stable across
  * `findDocumentsTogether` calls on its own — `useDocumentsTogether` layers
  * render-stability on top.
  *
@@ -37,35 +34,9 @@ import { computed, stableComputed } from "@supergrain/kernel";
  * all loaded (immediately, with `[]`, for an empty batch) and rejects as soon
  * as one fails.
  */
-export type DocumentsTogetherHandle<T, E = SiloError> =
-  | {
-      /**
-       * Some document has no value yet; none has failed. Not necessarily
-       * fetching — an idle handle (e.g. after `clearMemory`) is pending too.
-       */
-      readonly status: "pending";
-      readonly value: undefined;
-      readonly error: undefined;
-      readonly isFetching: boolean;
-      readonly promise: HandlePromise<Array<T>>;
-    }
-  | {
-      /** Every document loaded — `value` holds them all, in id order. */
-      readonly status: "success";
-      readonly value: Array<T>;
-      readonly error: undefined;
-      readonly isFetching: boolean;
-      readonly promise: HandlePromise<Array<T>>;
-    }
-  | {
-      /** At least one document failed (terminal, like `Promise.all`). */
-      readonly status: "error";
-      readonly value: undefined;
-      /** The first failing document's error. */
-      readonly error: E;
-      readonly isFetching: boolean;
-      readonly promise: HandlePromise<Array<T>>;
-    };
+export type DocumentsTogetherHandle<T, E = SiloError> = Handle<Array<T>, E> & {
+  readonly promise: HandlePromise<Array<T>>;
+};
 
 class DocumentsTogetherHandleImpl<T, E = SiloError> {
   constructor(readonly handles: Array<DocumentHandle<T, E>>) {}
@@ -75,30 +46,25 @@ class DocumentsTogetherHandleImpl<T, E = SiloError> {
   // suppresses re-fires when a handle change doesn't change the field. Lazy:
   // nothing runs until a field is read.
 
-  private readonly _status = computed((): "pending" | "success" | "error" => {
-    // Promise.all semantics: an error is terminal (wins over pending, which
-    // wins over success). Reading `handle.status` (not `handle.error`) means a
-    // stale success whose refetch errored still counts as success — its
-    // first-load promise already resolved, so `promise` won't reject on it.
-    let hasPending = false;
-    for (const handle of this.handles) {
-      if (handle.status === "error") return "error";
-      if (handle.status === "pending") hasPending = true;
-    }
-    return hasPending ? "pending" : "success";
+  private readonly _hasAllValues = computed(() =>
+    this.handles.every((handle) => handle.value !== undefined),
+  );
+
+  private readonly _status = computed((): OutcomeStatus => {
+    if (this.handles.some((handle) => handle.status === "error")) return "error";
+    return this._hasAllValues() ? "success" : "none";
   });
-  get status(): "pending" | "success" | "error" {
+  get status(): OutcomeStatus {
     return this._status();
   }
 
   // All documents in id order, as a stable reactive array reconciled in place
-  // (`stableComputed`) — read only when `status === "success"`, at which point
-  // every handle carries a value.
+  // (`stableComputed`) — read only once every handle carries a value.
   private readonly _value = stableComputed(
     (): Array<T> => this.handles.map((handle) => handle.value as T),
   );
   get value(): Array<T> | undefined {
-    return this._status() === "success" ? this._value() : undefined;
+    return this._hasAllValues() ? this._value() : undefined;
   }
 
   private readonly _error = computed<E | undefined>(() => {
@@ -111,9 +77,9 @@ class DocumentsTogetherHandleImpl<T, E = SiloError> {
     return this._error();
   }
 
-  private readonly _isFetching = computed(() => this.handles.some((handle) => handle.isFetching));
-  get isFetching(): boolean {
-    return this._isFetching();
+  private readonly _isPending = computed(() => this.handles.some((handle) => handle.isPending));
+  get isPending(): boolean {
+    return this._isPending();
   }
 
   // Combined over the underlying `handle.promise` references, so a
@@ -145,15 +111,15 @@ class DocumentsTogetherHandleImpl<T, E = SiloError> {
 
 /**
  * The handle for a batch nobody asked for yet (`null` / `undefined` ids): no
- * fetch has started, so it reads as pending-but-not-fetching with no promise.
+ * fetch has started, so it reads as "none", not pending, with no promise.
  * Typed over `never` so it is assignable to `DocumentsTogetherHandle<T>` for
  * every `T` without a cast (the readonly fields are covariant).
  */
 export const IDLE_DOCUMENTS_TOGETHER_HANDLE: DocumentsTogetherHandle<never> = Object.freeze({
-  status: "pending" as const,
+  status: "none" as const,
   value: undefined,
   error: undefined,
-  isFetching: false,
+  isPending: false,
   promise: undefined,
 });
 
@@ -163,8 +129,8 @@ export const IDLE_DOCUMENTS_TOGETHER_HANDLE: DocumentsTogetherHandle<never> = Ob
  * re-fetches just to build the wrapper. Empty `handles` are immediately
  * `success` with `value: []`; for the no-ids case return
  * {@link IDLE_DOCUMENTS_TOGETHER_HANDLE} instead of calling this. The cast
- * mirrors {@link DocumentHandle}: the impl's getters realize one union arm at
- * runtime (`status === "success"` ⟺ `value` is the array).
+ * mirrors {@link DocumentHandle}: the impl's getters realize one `Outcome` arm at
+ * runtime.
  */
 export function combineDocumentsTogether<T, E = SiloError>(
   handles: Array<DocumentHandle<T, E>>,

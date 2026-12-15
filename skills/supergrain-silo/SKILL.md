@@ -28,13 +28,13 @@ const { Provider, useDocumentStore, useDocument, useQuery } =
 
 `useDocument("book", id)` and `useQuery("shelf", params)` return a handle. A `null` id or params skips the fetch, which is how you hold off until something is selected.
 
-| Read          | Meaning                                                                        |
-| ------------- | ------------------------------------------------------------------------------ |
-| `.status`     | `"pending"` / `"success"` / `"error"` — the discriminant                       |
-| `.value`      | `undefined` until it resolves, then survives later refetches                   |
-| `.error`      | a `SiloError`                                                                  |
-| `.isFetching` | true while a fetch is in flight, including a refetch over an existing `.value` |
-| `.promise`    | `undefined` between fetches                                                    |
+| Read         | Meaning                                                                        |
+| ------------ | ------------------------------------------------------------------------------ |
+| `.status`    | how the last fetch ended: `"none"` / `"success"` / `"error"`                   |
+| `.value`     | `undefined` until it resolves, then survives later refetches, failed ones too  |
+| `.error`     | a `SiloError`                                                                  |
+| `.isPending` | true while a fetch is in flight, including a refetch over an existing `.value` |
+| `.promise`   | `undefined` between fetches                                                    |
 
 A loaded `.value` is a **mutable reactive object**: assign fields on it, or `update()` it in place with mill. It is the stored document, not a snapshot.
 
@@ -50,6 +50,6 @@ A handle re-reads when the id or params it is keyed on change, so the usual leve
 
 Its `store` must be typed `DocumentStore<Models>` with **no** query types, so it is the alternative to `useQuery` above rather than a companion. Its adapter is a different shape too: `{ fetch(id, { offset, limit, signal }) }` resolving `{ data: { results }, meta?: { nextOffset } }`, with each result row carrying an `offset`.
 
-It exposes `.results` / `.nextOffset` / `.isFetching` / `.error`, and — alone among the handles here — `refetch()`, alongside `fetchNextPage()` and `destroy()`. It fetches nothing until you call `fetchNextPage()`.
+It is a silo handle (`.status` / `.value` / `.error` / `.isPending`, with `.value.results` and `.value.nextOffset`) that also has — alone among the handles here — `refetch()`, alongside `fetchNextPage()`. Stop it with `dispose(query)` or `using`, like every other disposable here. It fetches nothing until you call `fetchNextPage()`.
 
 Every behavioural claim above is pinned by `packages/silo/tests/skill-claims/*.test.tsx`.

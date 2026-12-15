@@ -1,8 +1,8 @@
+import { dispose } from "@supergrain/kernel";
 import { useDisposeOnUnmount } from "@supergrain/kernel/react";
 import { useMemo } from "react";
 
 import { reactivePromise, type ReactivePromise } from "../async";
-import { dispose } from "../resource";
 
 /**
  * Component-scoped `reactivePromise`. Reactive reads in `asyncFn`'s
@@ -17,9 +17,9 @@ import { dispose } from "../resource";
  *     const res = await fetch(`/users/${store.selectedUserId}`, { signal });
  *     return res.json() as Promise<User>;
  *   });
- *   if (user.isPending && !user.isReady) return <Spinner />;
- *   if (user.error) return <ErrorMessage error={user.error} />;
- *   return <div>{user.data!.name}</div>;
+ *   if (user.status === "none") return <Spinner />;
+ *   if (user.status === "error") return <ErrorMessage error={user.error} />;
+ *   return <div>{user.value.name}</div>;
  * });
  * ```
  */

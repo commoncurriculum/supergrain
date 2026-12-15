@@ -1,7 +1,7 @@
 import { effect, signal } from "@supergrain/kernel";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, expectTypeOf, vi } from "vitest";
 
-import { reactivePromise } from "../../src";
+import { dispose, reactivePromise } from "../../src";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -13,26 +13,43 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("reactivePromise", () => {
-  it("transitions to resolved state", async () => {
+  it("is pending and fetching until its first run resolves, then success with the value", async () => {
     const rp = reactivePromise(async () => 42);
 
+    expect(rp.status).toBe("none");
+    expect(rp.value).toBeUndefined();
     expect(rp.isPending).toBe(true);
-    expect(rp.isReady).toBe(false);
-    expect(rp.isSettled).toBe(false);
 
     await rp.promise;
 
-    expect(rp.data).toBe(42);
-    expect(rp.error).toBe(null);
+    expect(rp.status).toBe("success");
+    expect(rp.value).toBe(42);
+    expect(rp.error).toBeUndefined();
     expect(rp.isPending).toBe(false);
-    expect(rp.isResolved).toBe(true);
-    expect(rp.isRejected).toBe(false);
-    expect(rp.isSettled).toBe(true);
-    expect(rp.isReady).toBe(true);
   });
 
-  it("transitions to rejected state and preserves previous value", async () => {
+  it("narrowing on status types the value", () => {
+    const rp = reactivePromise(async () => 42);
+    if (rp.status === "success") expectTypeOf(rp.value).toEqualTypeOf<number>();
+    if (rp.status === "none") expectTypeOf(rp.value).toEqualTypeOf<undefined>();
+    expectTypeOf(rp.promise).toEqualTypeOf<Promise<number>>();
+  });
+
+  it("a first run that rejects is status error", async () => {
+    const rp = reactivePromise<number>(async () => {
+      throw new Error("boom");
+    });
+    await rp.promise.catch(() => {});
+    expect(rp.status).toBe("error");
+    expect((rp.error as Error).message).toBe("boom");
+    expect(rp.value).toBeUndefined();
+    expect(rp.isPending).toBe(false);
+  });
+
+  it("a rejection after a success is an error that keeps the last value", async () => {
     const trigger = signal(0);
     const d1 = deferred<number>();
     const d2 = deferred<number>();
@@ -46,19 +63,18 @@ describe("reactivePromise", () => {
 
     d1.resolve(100);
     await rp.promise;
-    expect(rp.data).toBe(100);
-    expect(rp.isReady).toBe(true);
+    expect(rp.value).toBe(100);
 
-    trigger(1); // triggers rerun
+    trigger(1);
+    expect(rp.isPending).toBe(true);
     d2.reject(new Error("boom"));
-    await rp.promise.catch(() => {});
+    await vi.waitFor(() => expect(rp.error).toBeInstanceOf(Error));
 
-    expect(rp.isRejected).toBe(true);
-    expect(rp.isResolved).toBe(false);
-    expect(rp.error).toBeInstanceOf(Error);
+    expect(rp.status).toBe("error");
+    expect(rp.value).toBe(100);
     expect((rp.error as Error).message).toBe("boom");
-    expect(rp.data).toBe(100); // preserved
-    expect(rp.isReady).toBe(true); // sticky
+    expect(rp.isPending).toBe(false);
+    await expect(rp.promise).resolves.toBe(100);
   });
 
   it("re-runs when a tracked signal changes", async () => {
@@ -67,17 +83,12 @@ describe("reactivePromise", () => {
 
     const rp = reactivePromise(fn);
     await rp.promise;
-    expect(rp.data).toBe(10);
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(rp.value).toBe(10);
 
     id(2);
-    await rp.promise;
-    expect(rp.data).toBe(20);
-    expect(fn).toHaveBeenCalledTimes(2);
-
+    await vi.waitFor(() => expect(rp.value).toBe(20));
     id(5);
-    await rp.promise;
-    expect(rp.data).toBe(50);
+    await vi.waitFor(() => expect(rp.value).toBe(50));
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
@@ -95,12 +106,10 @@ describe("reactivePromise", () => {
       return d.promise;
     });
 
-    // First trigger after the auto-run aborts run #1.
     trigger(1);
     await Promise.resolve();
     expect(aborts).toEqual([true]);
 
-    // Second trigger aborts run #2 in turn.
     trigger(2);
     await Promise.resolve();
     expect(aborts).toEqual([true, true]);
@@ -118,15 +127,15 @@ describe("reactivePromise", () => {
       return deferreds[call++]!.promise;
     });
 
-    trigger(1); // start second run
+    trigger(1);
     d1.resolve("first");
-    await d1.promise;
-    // rp.data should NOT be "first" because the second run is newer
-    expect(rp.data).toBe(null);
+    await flush();
+    expect(rp.value).toBeUndefined();
+    expect(rp.status).toBe("none");
 
     d2.resolve("second");
     await rp.promise;
-    expect(rp.data).toBe("second");
+    expect(rp.value).toBe("second");
   });
 
   it("discards stale rejections after a dependency rerun aborts the old run", async () => {
@@ -143,27 +152,38 @@ describe("reactivePromise", () => {
 
     trigger(1);
     d1.reject(new Error("stale"));
-    await d1.promise.catch(() => {});
-    expect(rp.error).toBe(null);
-    expect(rp.isRejected).toBe(false);
+    await flush();
+    expect(rp.error).toBeUndefined();
+    expect(rp.status).toBe("none");
 
     d2.resolve("fresh");
     await rp.promise;
-    expect(rp.data).toBe("fresh");
+    expect(rp.value).toBe("fresh");
   });
 
-  it("promise resolves to the current run's result", async () => {
-    const rp = reactivePromise(async () => "hello");
-    const v = await rp.promise;
-    expect(v).toBe("hello");
+  it("promise is the first success, reused across reruns", async () => {
+    const id = signal(1);
+    const rp = reactivePromise(async () => id());
+    const first = rp.promise;
+    expect(await first).toBe(1);
+
+    id(2);
+    await vi.waitFor(() => expect(rp.value).toBe(2));
+    expect(rp.promise).toBe(first);
   });
 
-  it("promise.catch handles rejection", async () => {
+  it("promise rejects when the first run rejects; a later success hands out a new resolved one", async () => {
+    const attempt = signal(0);
     const rp = reactivePromise(async () => {
-      throw new Error("fail");
+      if (attempt() === 0) throw new Error("fail");
+      return "ok";
     });
-    const caught = await rp.promise.catch((e) => (e as Error).message);
+    const caught = await rp.promise.catch((e: unknown) => (e as Error).message);
     expect(caught).toBe("fail");
+
+    attempt(1);
+    await vi.waitFor(() => expect(rp.status).toBe("success"));
+    expect(await rp.promise).toBe("ok");
   });
 
   it("handles synchronous throws in asyncFn", async () => {
@@ -171,8 +191,20 @@ describe("reactivePromise", () => {
       throw new Error("sync-fail");
     });
     await rp.promise.catch(() => {});
-    expect(rp.isRejected).toBe(true);
+    expect(rp.status).toBe("error");
     expect((rp.error as Error).message).toBe("sync-fail");
+  });
+
+  it("dispose ends isPending and a later resolution changes nothing", async () => {
+    const d = deferred<number>();
+    const rp = reactivePromise(() => d.promise);
+    expect(rp.isPending).toBe(true);
+    dispose(rp);
+    expect(rp.isPending).toBe(false);
+    d.resolve(1);
+    await flush();
+    expect(rp.status).toBe("none");
+    expect(rp.value).toBeUndefined();
   });
 });
 
@@ -209,16 +241,6 @@ describe("using — reactivePromise is Disposable", () => {
   });
 });
 
-// =============================================================================
-// Reactive bindings — the consumer side
-//
-// `rp.isPending`, `rp.data`, `rp.error` (and the task equivalents)
-// are the values UI code subscribes to. The previous tests verified that the
-// values are *correct* at given moments, but not that effects actually fire
-// when those values transition. These tests pin the reactivity contract that
-// makes the API usable from a render loop.
-// =============================================================================
-
 describe("reactivePromise — reactive bindings", () => {
   it("an effect tracking isPending fires on resolve", async () => {
     const rp = reactivePromise(async () => 42);
@@ -232,45 +254,39 @@ describe("reactivePromise — reactive bindings", () => {
     expect(history.at(-1)).toBe(false);
   });
 
-  it("an effect tracking data fires once data is available", async () => {
+  it("an effect tracking value fires once the value is available", async () => {
     const rp = reactivePromise(async () => "hello");
     const history: Array<unknown> = [];
     effect(() => {
-      history.push(rp.data);
+      history.push(rp.value);
     });
 
-    expect(history).toEqual([null]);
+    expect(history).toEqual([undefined]);
     await rp.promise;
     expect(history.at(-1)).toBe("hello");
   });
 
-  it("an effect tracking error fires on rejection and clears on subsequent success", async () => {
+  it("an effect never sees status disagree with value and error", async () => {
     const trigger = signal(0);
-    const d1 = deferred<string>();
-    const d2 = deferred<string>();
-    const deferreds = [d1, d2];
-    let call = 0;
-
     const rp = reactivePromise(async () => {
-      trigger();
-      return deferreds[call++]!.promise;
+      if (trigger() === 1) throw new Error("no");
+      return trigger();
     });
-
-    const history: Array<string | undefined> = [];
+    const seen: Array<[string, unknown, unknown]> = [];
     effect(() => {
-      history.push(rp.error == null ? undefined : (rp.error as Error).message);
+      seen.push([rp.status, rp.value, rp.error === undefined ? undefined : "error"]);
     });
-
-    expect(history).toEqual([undefined]);
-
-    d1.reject(new Error("first-fail"));
-    await rp.promise.catch(() => {});
-    expect(history.at(-1)).toBe("first-fail");
-
-    trigger(1);
-    d2.resolve("ok");
     await rp.promise;
-    expect(history.at(-1)).toBeUndefined();
+    trigger(1);
+    await vi.waitFor(() => expect(rp.error).toBeDefined());
+    trigger(2);
+    await vi.waitFor(() => expect(rp.value).toBe(2));
+    expect(seen).toEqual([
+      ["none", undefined, undefined],
+      ["success", 0, undefined],
+      ["error", 0, "error"],
+      ["success", 2, undefined],
+    ]);
   });
 });
 
@@ -289,12 +305,10 @@ describe("reactivePromise — stale rejection", () => {
     });
 
     trigger(1);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
 
-    expect(rp.isRejected).toBe(false);
-    expect(rp.error).toBe(null);
+    expect(rp.status).toBe("none");
+    expect(rp.error).toBeUndefined();
 
     errSpy.mockRestore();
   });

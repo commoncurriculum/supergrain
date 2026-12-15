@@ -1,14 +1,13 @@
 import type { SiloError } from "./errors";
-import type { HandleStatus } from "./store";
 import type { Data } from "effect";
 
-import { reconcile, unwrap } from "@supergrain/kernel";
+import { type OutcomeStatus, reconcile, unwrap } from "@supergrain/kernel";
 
 // =============================================================================
 // Handle statechart — flat orthogonal fields, one event alphabet
 // =============================================================================
 //
-// A handle exposes orthogonal fields — `value`, `error`, `isFetching`,
+// A handle exposes orthogonal fields — `value`, `error`, `isPending`,
 // `fetchedAt` — that vary independently (a stale `value` coexists with a
 // refetch `error`). Transitions are modeled as an exhaustive reduction over a
 // tagged event alphabet; `status` is derived from `value`/`error`. The promise
@@ -32,10 +31,10 @@ export type HandleEvent<T = unknown, E = SiloError> = Data.TaggedEnum<{
   Failed: { readonly error: E; readonly generation: number };
   /**
    * The in-flight fetch was abandoned without settling (interrupted,
-   * superseded, or its owner was destroyed). Ends activity but records no
+   * superseded, or its owner was disposed). Ends activity but records no
    * error — there is no outcome to record. The finder never emits this
    * (document fetches always settle); `@supergrain/queries` does, for
-   * `destroy()` and as the safety net when a run ends without settling.
+   * `dispose()` and as the safety net when a run ends without settling.
    */
   Aborted: { readonly generation?: number };
   /** Memory was cleared. */
@@ -49,7 +48,7 @@ export type HandleEvent<T = unknown, E = SiloError> = Data.TaggedEnum<{
 // cycle's state — ordering is enforced by the statechart, not by interruption
 // timing. The stamp is *required* on cycle-settling events so an emitter
 // can't silently opt out of the fence; only `Aborted` may go unstamped
-// (`destroy()` ends activity unconditionally, whatever cycle is live).
+// (`dispose()` ends activity unconditionally, whatever cycle is live).
 
 /**
  * Event constructors. Lowercase (vs. `Data.taggedEnum`'s capitalized
@@ -79,10 +78,10 @@ export const HandleEvent = {
 };
 
 /** `status` is derived from the orthogonal fields, never stored as truth. */
-function deriveStatus(value: unknown, error: unknown): HandleStatus {
-  if (value !== undefined) return "success"; // a value exists, even if a refetch errored
-  if (error !== undefined) return "error"; // first-load failure, no value yet
-  return "pending";
+function deriveStatus(value: unknown, error: unknown): OutcomeStatus {
+  if (error !== undefined) return "error";
+  if (value !== undefined) return "success";
+  return "none";
 }
 
 // ─── The mutable handle the store/finder operate on ──────────────────────────
@@ -95,13 +94,13 @@ function deriveStatus(value: unknown, error: unknown): HandleStatus {
 export interface InternalHandle<T = unknown, E = SiloError> {
   value: T | undefined;
   error: E | undefined;
-  isFetching: boolean;
+  isPending: boolean;
   fetchedAt: Date | undefined;
   /** Failed attempts in the current fetch cycle; reset to 0 on success. */
   failureCount: number;
   /** The most recent attempt's error while retrying; cleared on success. */
   lastError: E | undefined;
-  status: HandleStatus;
+  status: OutcomeStatus;
   promise: Promise<T> | undefined;
   /**
    * Fetch-cycle epoch, bumped by each `Fetch`. Events stamped with a stale
@@ -117,11 +116,11 @@ export function makeIdleHandle<T = unknown, E = SiloError>(): InternalHandle<T, 
   return {
     value: undefined,
     error: undefined,
-    isFetching: false,
+    isPending: false,
     fetchedAt: undefined,
     failureCount: 0,
     lastError: undefined,
-    status: "pending",
+    status: "none",
     promise: undefined,
     generation: 0,
     resolve: undefined,
@@ -167,13 +166,13 @@ export function withResolvers<T>(): Resolvers<T> {
  * (say) `insertDocument` during render to the very fields it mutates — a
  * self-triggering loop. Reading raw avoids that; per-field writes below still
  * notify genuine readers. Writing only changed fields preserves the kernel's
- * per-field reactivity (a `value` reader doesn't re-render when `isFetching`
+ * per-field reactivity (a `value` reader doesn't re-render when `isPending`
  * toggles on a background refetch).
  */
 export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, SiloError>): void {
   const raw = unwrap(handle);
   const hadValue = raw.value !== undefined;
-  const wasFetching = raw.isFetching;
+  const wasPending = raw.isPending;
 
   // An Insert of `undefined` carries no document — recording it would resolve
   // the pending Suspense promise with `undefined` and consume the resolvers,
@@ -190,7 +189,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
     return;
   }
 
-  let { value, error, isFetching, fetchedAt, failureCount, lastError } = raw;
+  let { value, error, isPending, fetchedAt, failureCount, lastError } = raw;
 
   switch (event._tag) {
     case "Fetch": {
@@ -199,7 +198,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
       // superseded cycle's stamped events are fenced out. The bump is written
       // raw — generation is internal bookkeeping, not a reactive field.
       raw.generation += 1;
-      isFetching = true;
+      isPending = true;
       failureCount = 0;
       lastError = undefined;
       break;
@@ -214,14 +213,14 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
       // TTL-style staleness checks (`Date.now() - fetchedAt > TTL`) still see
       // when the data was last *fetched* — and `fetchedAt` readers don't
       // re-render on every push.
-      if (wasFetching || !hadValue) fetchedAt = new Date();
+      if (wasPending || !hadValue) fetchedAt = new Date();
       error = undefined; // fresh data supersedes any prior error
       failureCount = 0;
       lastError = undefined;
       break;
     }
     case "Settled": {
-      isFetching = false;
+      isPending = false;
       error = undefined;
       failureCount = 0;
       lastError = undefined;
@@ -239,12 +238,12 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
       // `lastError` tracks the terminal error too, so it never lags `error`.
       ({ error } = event);
       lastError = event.error;
-      isFetching = false;
+      isPending = false;
       break;
     }
     case "Aborted": {
       // No outcome to record — just end activity.
-      isFetching = false;
+      isPending = false;
       break;
     }
     case "Reset": {
@@ -253,7 +252,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
       fetchedAt = undefined;
       failureCount = 0;
       lastError = undefined;
-      // An in-flight fetch survives a reset (isFetching unchanged) and will
+      // An in-flight fetch survives a reset (isPending unchanged) and will
       // repopulate; otherwise everything clears.
       break;
     }
@@ -267,7 +266,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
 
   if (raw.value !== value) handle.value = value;
   if (raw.error !== error) handle.error = error;
-  if (raw.isFetching !== isFetching) handle.isFetching = isFetching;
+  if (raw.isPending !== isPending) handle.isPending = isPending;
   if (raw.fetchedAt !== fetchedAt) handle.fetchedAt = fetchedAt;
   if (raw.failureCount !== failureCount) handle.failureCount = failureCount;
   if (raw.lastError !== lastError) handle.lastError = lastError;
@@ -321,7 +320,7 @@ export function applyEvent<T>(handle: InternalHandle<T>, event: HandleEvent<T, S
       break;
     }
     case "Reset": {
-      if (!wasFetching) {
+      if (!wasPending) {
         handle.promise = undefined;
         clearResolvers(raw);
       }

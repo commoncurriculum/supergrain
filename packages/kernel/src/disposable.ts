@@ -20,26 +20,31 @@ export type SymbolDisposable = { readonly [K in DisposeSymbol]: () => void };
  */
 export type Disposer = (() => void) & SymbolDisposable;
 
+const teardowns = new WeakMap<object, () => void>();
+const disposed = (): void => {};
+
 /**
- * Attach `dispose` to `target` as its non-enumerable `[Symbol.dispose]`
- * method and return `target` typed as `Disposable`.
+ * Register `teardown` as what `dispose(target)` runs, attach it as
+ * `target`'s non-enumerable `[Symbol.dispose]` method, and return `target`
+ * typed as `Disposable`. The teardown runs at most once, however it is reached.
  *
- * Runtimes without `Symbol.dispose` (and frozen targets) are left untouched:
- * `using` can't work there anyway, and the disposer is still callable
- * directly. `Symbol.dispose` is looked up per call rather than cached at
+ * Runtimes without `Symbol.dispose` (and frozen targets) get no
+ * `[Symbol.dispose]`: `using` can't work there anyway, and `dispose(target)`
+ * still does. `Symbol.dispose` is looked up per call rather than cached at
  * module load so a polyfill installed after this module evaluates still takes.
  */
 export function makeDisposable<T extends object>(
   target: T,
-  dispose: () => void,
+  teardown: () => void,
 ): T & SymbolDisposable {
+  teardowns.set(target, teardown);
   const key = (Symbol as { dispose?: symbol }).dispose;
   /* c8 ignore start -- every runtime the suite runs on (Node 22, Chromium) defines Symbol.dispose */
   if (typeof key !== "symbol") return target as T & SymbolDisposable;
   /* c8 ignore stop */
   try {
     Object.defineProperty(target, key, {
-      value: dispose,
+      value: () => dispose(target),
       configurable: true,
       writable: true,
     });
@@ -49,6 +54,28 @@ export function makeDisposable<T extends object>(
     // there; `dispose(x)` still works.
   }
   return target as T & SymbolDisposable;
+}
+
+/**
+ * Stop anything Supergrain hands back as `Disposable` — an `effect()` stop
+ * function, a husk resource / promise / task, a `createQuery` handle, an
+ * `ActivityTracker` — the same as leaving a `using` block. Idempotent, and a
+ * no-op on anything that isn't disposable.
+ */
+export function dispose(target: object): void {
+  const teardown = teardowns.get(target);
+  if (teardown) {
+    // Kept registered as a no-op: its [Symbol.dispose] calls back in here.
+    teardowns.set(target, disposed);
+    teardown();
+    return;
+  }
+  const key = (Symbol as { dispose?: symbol }).dispose;
+  /* c8 ignore start -- every runtime the suite runs on (Node 22, Chromium) defines Symbol.dispose */
+  if (typeof key !== "symbol") return;
+  /* c8 ignore stop */
+  const method = (target as Partial<Record<symbol, unknown>>)[key];
+  if (typeof method === "function") (method as () => void).call(target);
 }
 
 let disposerPrototype: object | null = null;
@@ -66,7 +93,10 @@ let disposerPrototype: object | null = null;
 export function toDisposer(stop: () => void): Disposer {
   const key = (Symbol as { dispose?: symbol }).dispose;
   /* c8 ignore start -- every runtime the suite runs on (Node 22, Chromium) defines Symbol.dispose */
-  if (typeof key !== "symbol") return stop as Disposer;
+  if (typeof key !== "symbol") {
+    teardowns.set(stop, stop);
+    return stop as Disposer;
+  }
   /* c8 ignore stop */
   disposerPrototype ??= Object.create(Function.prototype, {
     [key]: {

@@ -107,7 +107,7 @@ describe("store.findDocumentsIndividually — handles", () => {
 
   it("each handle settles to its value independently, in id order", async () => {
     const handles = store.findDocumentsIndividually("user", ["1", "2", "3"]);
-    expect(handles.every((h) => h.status === "pending")).toBe(true);
+    expect(handles.every((h) => h.status === "none")).toBe(true);
 
     await flushCoalescer();
 
@@ -150,10 +150,10 @@ describe("store.findDocumentsTogether — idle (no ids)", () => {
   it("returns an idle handle for null ids, touching no network", async () => {
     const together = store.findDocumentsTogether("user", null);
 
-    expect(together.status).toBe("pending");
+    expect(together.status).toBe("none");
     expect(together.value).toBeUndefined();
     expect(together.error).toBeUndefined();
-    expect(together.isFetching).toBe(false);
+    expect(together.isPending).toBe(false);
     expect(together.promise).toBeUndefined();
 
     await flushCoalescer();
@@ -162,7 +162,7 @@ describe("store.findDocumentsTogether — idle (no ids)", () => {
 
   it("returns an idle handle for undefined ids", () => {
     const together = store.findDocumentsTogether("user", undefined);
-    expect(together.status).toBe("pending");
+    expect(together.status).toBe("none");
     expect(together.value).toBeUndefined();
   });
 });
@@ -173,7 +173,7 @@ describe("store.findDocumentsTogether — empty ids array", () => {
 
     expect(together.status).toBe("success");
     expect(together.value).toEqual([]);
-    expect(together.isFetching).toBe(false);
+    expect(together.isPending).toBe(false);
 
     await flushCoalescer();
     expect(requests()).toEqual([]);
@@ -193,15 +193,15 @@ describe("store.findDocumentsTogether — all-or-nothing loading", () => {
   it("stays pending with no value until every id has loaded, then exposes all in id order", async () => {
     const together = store.findDocumentsTogether("user", ["1", "2", "3"]);
 
-    expect(together.status).toBe("pending");
+    expect(together.status).toBe("none");
     expect(together.value).toBeUndefined();
-    expect(together.isFetching).toBe(true);
+    expect(together.isPending).toBe(true);
 
     await flushCoalescer();
 
     expect(together.status).toBe("success");
     expect(together.value?.map((u) => u.id)).toEqual(["1", "2", "3"]);
-    expect(together.isFetching).toBe(false);
+    expect(together.isPending).toBe(false);
   });
 
   it("reads a fully-cached batch as success with no loading state", async () => {
@@ -329,7 +329,7 @@ describe("store.findDocumentsTogether — reactive reads", () => {
     effect(() => {
       seen.push(together.status);
     });
-    expect(seen).toEqual(["pending"]);
+    expect(seen).toEqual(["none"]);
 
     await flushCoalescer();
 
@@ -343,11 +343,11 @@ describe("store.findDocumentsTogether — reactive reads", () => {
     effect(() => {
       seen.push(together.status);
     });
-    expect(seen).toEqual(["pending"]);
+    expect(seen).toEqual(["none"]);
 
-    // Commit id 1 while id 2 is still in flight: the batch is still "pending",
+    // Commit id 1 while id 2 is still in flight: the batch is still "none",
     // so the computed's cut-off keeps the subscriber quiet.
     store.insertDocument("user", makeUser("1"));
-    expect(seen).toEqual(["pending"]);
+    expect(seen).toEqual(["none"]);
   });
 });

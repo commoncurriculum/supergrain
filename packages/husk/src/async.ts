@@ -1,62 +1,38 @@
-import type { SymbolDisposable } from "@supergrain/kernel";
+import { batch, type Handle, type OutcomeStatus, type SymbolDisposable } from "@supergrain/kernel";
 
 import { resource } from "./resource";
 
 /**
- * A reactive async value. The envelope fields (`data`, `error`,
- * `isPending`, etc.) live on a reactive object — read them inside a
- * `tracked()` component or an `effect()` and you subscribe per-field.
+ * A reactive async value as a kernel `Handle`, read per-field inside a
+ * `tracked()` component or an `effect()`: `status` is how the last finished
+ * run ended (`"none"` before one has), `value` the last resolved result (kept
+ * when a later run rejects), `error` the last run's rejection, and
+ * `isPending` whether a run is in flight.
  *
- * Inline sugar over `resource` for the async-envelope case. Reactive
- * reads in the sync prefix of `asyncFn` (before the first `await`) are
- * tracked — when they change, the current run is aborted via
- * `abortSignal` and a fresh run starts.
+ * A rerun can be for different inputs, so while it is in flight, or after it
+ * rejects, `value` is the previous inputs' result.
  *
- * `.data` holds the resolved value and `.promise` is the stable thenable
- * handle.
+ * `promise` (for React 19's `use()`) resolves on the first success and is
+ * reused across reruns; it rejects if the first run rejects, and a later
+ * success hands out a new resolved one.
+ *
+ * Inline sugar over `resource`. Reactive reads in the sync prefix of
+ * `asyncFn` (before the first `await`) are tracked — when they change, the
+ * current run is aborted via `abortSignal` and a fresh run starts.
  */
-export interface ReactivePromise<T> {
-  readonly data: T | null;
-  readonly error: unknown;
-  readonly isPending: boolean;
-  readonly isResolved: boolean;
-  readonly isRejected: boolean;
-  readonly isSettled: boolean;
-  readonly isReady: boolean;
-  readonly promise: Promise<T>;
-}
+export type ReactivePromise<T> = Handle<T, unknown> & { readonly promise: Promise<T> };
 
-interface PromiseEnvelope<T> {
-  data: T | null;
+interface PromiseState<T> {
+  status: OutcomeStatus;
+  value: T | undefined;
   error: unknown;
   isPending: boolean;
-  isResolved: boolean;
-  isRejected: boolean;
-  isSettled: boolean;
-  isReady: boolean;
   promise: Promise<T>;
 }
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (v: T) => void;
-  reject: (e: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  // eslint-disable-next-line unicorn/no-null -- Promise ctor synchronously overwrites these
-  let resolve = null as unknown as (v: T) => void;
-  // eslint-disable-next-line unicorn/no-null -- Promise ctor synchronously overwrites these
-  let reject = null as unknown as (e: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  // Suppress unhandled-rejection warnings. Users observe rejections via
-  // `await rp.promise` / `rp.promise.catch(...)` — attaching a catch
-  // here creates a new branch, it doesn't swallow the rejection.
+function silenced<T>(promise: Promise<T>): Promise<T> {
   promise.catch(() => {});
-  return { promise, resolve, reject };
+  return promise;
 }
 
 /**
@@ -68,7 +44,8 @@ function deferred<T>(): Deferred<T> {
  *   return res.json();
  * });
  *
- * user.data;        // T | null
+ * user.status;      // "none" | "success" | "error"
+ * user.value;       // T once status is "success"
  * user.isPending;   // boolean
  * await user.promise;
  *
@@ -78,23 +55,22 @@ function deferred<T>(): Deferred<T> {
 export function reactivePromise<T>(
   asyncFn: (abortSignal: AbortSignal) => Promise<T>,
 ): ReactivePromise<T> & SymbolDisposable {
-  return resource<PromiseEnvelope<T>>(
-    {
-      data: null,
-      error: null,
-      isPending: true,
-      isResolved: false,
-      isRejected: false,
-      isSettled: false,
-      isReady: false,
-      promise: deferred<T>().promise,
-    },
-    (state, { abortSignal }) => {
-      const d = deferred<T>();
-      state.promise = d.promise;
+  let settleFirst: { resolve: (v: T) => void; reject: (e: unknown) => void } | undefined =
+    undefined;
+  const first = silenced(
+    new Promise<T>((resolve, reject) => {
+      settleFirst = { resolve, reject };
+    }),
+  );
+  let promiseRejected = false;
+
+  return resource<PromiseState<T>>(
+    { status: "none", value: undefined, error: undefined, isPending: false, promise: first },
+    (state, { abortSignal, onCleanup }) => {
       state.isPending = true;
-      state.isResolved = false;
-      state.isRejected = false;
+      onCleanup(() => {
+        state.isPending = false;
+      });
 
       const p: Promise<T> = (() => {
         try {
@@ -107,23 +83,27 @@ export function reactivePromise<T>(
       p.then(
         (v) => {
           if (abortSignal.aborted) return;
-          state.data = v;
-          state.error = null;
-          state.isResolved = true;
-          state.isRejected = false;
-          state.isSettled = true;
-          state.isReady = true;
-          state.isPending = false;
-          d.resolve(v);
+          batch(() => {
+            if (promiseRejected) state.promise = Promise.resolve(v);
+            promiseRejected = false;
+            state.status = "success";
+            state.value = v;
+            state.error = undefined;
+            state.isPending = false;
+          });
+          settleFirst?.resolve(v);
+          settleFirst = undefined;
         },
-        (error) => {
+        (error: unknown) => {
           if (abortSignal.aborted) return;
-          state.error = error;
-          state.isResolved = false;
-          state.isRejected = true;
-          state.isSettled = true;
-          state.isPending = false;
-          d.reject(error);
+          batch(() => {
+            state.status = "error";
+            state.error = error;
+            state.isPending = false;
+          });
+          if (settleFirst) promiseRejected = true;
+          settleFirst?.reject(error);
+          settleFirst = undefined;
         },
       );
     },

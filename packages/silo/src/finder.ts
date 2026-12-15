@@ -192,7 +192,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
       (entry) => entry.surface === "documents" && entry.type === type && entry.id === id,
     );
     if (queued) return;
-    if (unwrap(handle).isFetching) {
+    if (unwrap(handle).isPending) {
       this.refetchOnSettle.add(handle);
       return;
     }
@@ -313,7 +313,7 @@ export class Finder<M extends DocumentTypes, Q extends QueryTypes = Record<strin
       ),
       // Safety net: nothing inside a chunk may escape as a defect — a defect
       // would fail the drain's fan-out, interrupt sibling chunks mid-request,
-      // and strand every handle in the window on `isFetching: true`. Adapter
+      // and strand every handle in the window on `isPending: true`. Adapter
       // defects are already coerced by `runAdapter`; this net catches what's
       // left (a subscriber effect throwing during the commit flush) with the
       // same shared rule.

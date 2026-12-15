@@ -14,7 +14,6 @@ export type {
   DocumentStore,
   DocumentStoreConfig,
   DocumentTypes,
-  HandleStatus,
   ModelConfig,
   ProcessorContext,
   RegisteredTypes,

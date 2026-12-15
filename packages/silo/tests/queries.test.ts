@@ -63,9 +63,9 @@ describe("DocumentStore.findQuery", () => {
     const handle = store.findQuery("dashboard", null);
 
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.promise).toBeUndefined();
   });
 
@@ -109,7 +109,7 @@ describe("DocumentStore.findQuery", () => {
     const params: DashboardParams = { workspaceId: 7, filters: { active: true } };
 
     const handle = store.findQuery("dashboard", params);
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     await flushCoalescer();
     await handle.promise;
@@ -156,7 +156,7 @@ describe("DocumentStore.findQuery errors", () => {
     const store = initStore();
     const params: DashboardParams = { workspaceId: 7, filters: { active: true } };
     const handle = store.findQuery("dashboard", params);
-    expect(handle.value === undefined && handle.isFetching).toBe(true);
+    expect(handle.value === undefined && handle.isPending).toBe(true);
 
     await flushCoalescer();
 
@@ -190,9 +190,9 @@ describe("DocumentStore.findQuery errors", () => {
 
     store.clearMemory();
     expect(handle.value).toBeUndefined();
-    expect(handle.isFetching).toBe(false);
+    expect(handle.isPending).toBe(false);
     expect(handle.error).toBeUndefined();
-    expect(handle.status).toBe("pending");
+    expect(handle.status).toBe("none");
     expect(handle.promise).toBeUndefined();
 
     server.resetHandlers();
@@ -594,9 +594,7 @@ describe("Query handle is reactive", () => {
 
     const stateHistory: Array<string> = [];
     effect(() => {
-      stateHistory.push(
-        `${handle.value === undefined ? "Absent" : "Present"}/${handle.isFetching}`,
-      );
+      stateHistory.push(`${handle.value === undefined ? "Absent" : "Present"}/${handle.isPending}`);
     });
     expect(stateHistory).toEqual(["Absent/true"]);
 

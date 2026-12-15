@@ -131,7 +131,7 @@ describe("snapshotSilo()", () => {
 
     const snap = snapshotSilo(bridge);
     const entry = snap.documents.find((g) => g.type === "user")!.entries[0]!;
-    expect(entry.status).toBe("pending");
+    expect(entry.status).toBe("none");
     expect(entry.hasValue).toBe(false);
   });
 
@@ -159,12 +159,12 @@ describe("snapshotSilo()", () => {
   });
 });
 
-// A hand-built store whose bridge holds handles in states (fetching, errored
+// A hand-built store whose bridge holds handles in states (pending, errored
 // with a distinct lastError) that are awkward to produce through real fetches.
 function syntheticStore(): object {
   const handle = (over: Record<string, unknown>) => ({
-    status: "pending",
-    isFetching: false,
+    status: "none",
+    isPending: false,
     value: undefined,
     error: undefined,
     fetchedAt: undefined,
@@ -181,7 +181,7 @@ function syntheticStore(): object {
           "ok",
           handle({ status: "success", value: { id: "ok", name: "Ada" }, fetchedAt: new Date(0) }),
         ],
-        ["busy", handle({ isFetching: true })],
+        ["busy", handle({ isPending: true })],
         [
           "bad",
           handle({
@@ -204,9 +204,9 @@ function syntheticStore(): object {
 
 describe("siloActivity()", () => {
   it("counts in-flight and terminally-errored handles, ignoring stale-success", () => {
-    // syntheticStore: ok (success), busy (fetching), bad (status error).
+    // syntheticStore: ok (success), busy (pending), bad (status error).
     const activity = siloActivity(bridgeOf(syntheticStore()));
-    expect(activity.fetching).toBe(1);
+    expect(activity.pending).toBe(1);
     expect(activity.errored).toBe(1);
   });
 });
@@ -222,6 +222,6 @@ describe("snapshotSilo() — handle states", () => {
     expect(bad.lastError?.t).toBe("error");
 
     const busy = entries.find((e) => e.key === "busy")!;
-    expect(busy.isFetching).toBe(true);
+    expect(busy.isPending).toBe(true);
   });
 });
